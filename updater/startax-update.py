@@ -5,6 +5,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import tarfile
 import threading
@@ -19,6 +20,11 @@ CURRENT = os.path.join(HOME, "current")
 BUILTIN = "0.2.0"          # wersja wbudowana w system (builtin.qml)
 CHECK_EVERY = 6 * 3600
 PORT = 8765
+# sklep: apki z katalogu Jajferkag oznaczone "startax"
+JJ_API = "https://jajferkag-api.mikolaj1657.workers.dev"
+APPS = os.path.expanduser("~/startax/apps")
+DESKTOP = os.path.expanduser("~/.local/share/applications")
+ID_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
 state = {"latest": None, "notes": "", "asset": None, "digest": None, "size": 0,
          "checked": 0, "error": "", "busy": False}
@@ -136,6 +142,123 @@ def install():
                 pass
 
 
+def safe_extract(tmp, work):
+    with tarfile.open(tmp, "r:gz") as t:
+        for m in t.getmembers():
+            name = os.path.normpath(m.name)
+            if name.startswith("..") or os.path.isabs(name) or not (m.isfile() or m.isdir()):
+                raise ValueError("Podejrzana paczka: " + m.name)
+        t.extractall(work)
+
+
+def catalog_entry(gid):
+    with http_get(JJ_API + "/games", "application/json") as r:
+        games = json.loads(r.read().decode("utf-8")).get("games", [])
+    for g in games:
+        if g.get("id") == gid:
+            return g
+    return None
+
+
+def app_list():
+    out = []
+    if os.path.isdir(APPS):
+        for d in sorted(os.listdir(APPS)):
+            try:
+                with open(os.path.join(APPS, d, "startax-app.json")) as f:
+                    m = json.load(f)
+                with open(os.path.join(APPS, d, ".wersja")) as f:
+                    m["version"] = f.read().strip()
+                m["id"] = d
+                out.append(m)
+            except (OSError, ValueError):
+                pass
+    return {"apps": out}
+
+
+def app_install(gid):
+    if not ID_RE.match(gid or ""):
+        return {"ok": False, "error": "Zla apka"}
+    with lock:
+        state["busy"] = True
+        tmp = os.path.join(APPS, ".pobieranie")
+        try:
+            g = catalog_entry(gid)
+            if not g or "startax" not in (g.get("platforms") or "").split(","):
+                return {"ok": False, "error": "Tej apki nie ma na Startax"}
+            try:
+                pattern = json.loads(g.get("platform_assets") or "{}").get("startax")
+            except ValueError:
+                pattern = None
+            repo = g.get("github_repo") or ""
+            if not pattern or not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
+                return {"ok": False, "error": "Apka nie ma paczki na tablet"}
+            with http_get("https://api.github.com/repos/" + repo + "/releases/latest") as r:
+                rel = json.loads(r.read().decode("utf-8"))
+            asset = None
+            for a in rel.get("assets", []):
+                if re.match(pattern, a.get("name", "")):
+                    asset = a
+            if not asset:
+                return {"ok": False, "error": "W wydaniu brak paczki na tablet"}
+            d = asset.get("digest") or ""
+            if not d.startswith("sha256:"):
+                return {"ok": False, "error": "Paczka bez sumy kontrolnej - nie instaluje"}
+            os.makedirs(APPS, exist_ok=True)
+            h = hashlib.sha256()
+            with http_get(asset["browser_download_url"], "application/octet-stream") as r, open(tmp, "wb") as f:
+                while True:
+                    b = r.read(65536)
+                    if not b:
+                        break
+                    h.update(b)
+                    f.write(b)
+            if h.hexdigest() != d[7:]:
+                return {"ok": False, "error": "Zla suma kontrolna - paczka odrzucona"}
+            dest = os.path.join(APPS, gid)
+            work = dest + ".nowa"
+            shutil.rmtree(work, ignore_errors=True)
+            os.makedirs(work)
+            safe_extract(tmp, work)
+            with open(os.path.join(work, "startax-app.json")) as f:
+                man = json.load(f)
+            main = os.path.normpath(man.get("main") or "main.qml")
+            if main.startswith("..") or not main.endswith(".qml") or not os.path.isfile(os.path.join(work, main)):
+                return {"ok": False, "error": "W paczce brak pliku startowego"}
+            with open(os.path.join(work, ".wersja"), "w") as f:
+                f.write(rel.get("tag_name", "").lstrip("v"))
+            shutil.rmtree(dest, ignore_errors=True)
+            os.rename(work, dest)
+            icon = os.path.join(dest, os.path.normpath(man.get("icon") or "icon.png"))
+            name = re.sub(r"[\r\n]", " ", str(man.get("name") or g.get("title") or gid))[:60]
+            os.makedirs(DESKTOP, exist_ok=True)
+            with open(os.path.join(DESKTOP, "startax-app-" + gid + ".desktop"), "w") as f:
+                f.write("[Desktop Entry]\nVersion=1.0\nType=Application\nTerminal=false\n"
+                        "Name=" + name + "\nExec=qmlscene " + os.path.join(dest, main) + "\n"
+                        "Icon=" + icon + "\nPath=" + dest + "\nX-Ubuntu-Touch=true\n"
+                        "X-Ubuntu-Single-Instance=true\nX-Startax-App=" + gid + "\n")
+            return {"ok": True, "id": gid, "version": rel.get("tag_name", "").lstrip("v")}
+        except Exception as e:
+            return {"ok": False, "error": "Blad: " + str(e)[:150]}
+        finally:
+            state["busy"] = False
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def app_remove(gid):
+    if not ID_RE.match(gid or ""):
+        return {"ok": False, "error": "Zla apka"}
+    shutil.rmtree(os.path.join(APPS, gid), ignore_errors=True)
+    try:
+        os.remove(os.path.join(DESKTOP, "startax-app-" + gid + ".desktop"))
+    except OSError:
+        pass
+    return {"ok": True}
+
+
 def rollback():
     # powrot do wersji wbudowanej w system
     try:
@@ -157,10 +280,25 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/status":
             self.send(status())
+        elif self.path == "/apps":
+            self.send(app_list())
         else:
             self.send({"error": "?"}, 404)
 
     def do_POST(self):
+        if self.path.startswith("/app/"):
+            # tylko pulpit Startax: wlasny naglowek, ktorego strona w przegladarce nie wysle bez zgody CORS
+            if self.headers.get("X-Startax") != "1":
+                self.send({"error": "?"}, 403)
+                return
+            parts = self.path.split("/")
+            if len(parts) == 4 and parts[2] == "install":
+                self.send(app_install(parts[3]))
+            elif len(parts) == 4 and parts[2] == "remove":
+                self.send(app_remove(parts[3]))
+            else:
+                self.send({"error": "?"}, 404)
+            return
         if self.path == "/check":
             check()
             self.send(status())

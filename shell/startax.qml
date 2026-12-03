@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.4.0"
+    readonly property string version: "0.5.0"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -33,11 +33,48 @@ Rectangle {
         root[k] = v[k]; save(k, v[k] ? "1" : "0")
         toast(v[k] ? "Wlaczone" : "Wylaczone")
     }
-    // ---------- Gadajka (czat Jajferkag) ----------
-    property bool gadajkaOpen: false
+    // ---------- strony na caly ekran: Gadajka, Sklep ----------
+    property bool pageOpen: false
+    property string pageSrc: ""
+    property string pageFocus: ""
+    function openPage(src, focusId) {
+        if (pageOpen) return
+        pageFocus = focusId || ""
+        pageSrc = src; pageLd.active = true; pageOpen = true
+    }
     function openGadajka() {
         if (!token) { toast("Zaloguj sie najpierw kontem Jajferkag"); return }
-        gadajkaLd.active = true; gadajkaOpen = true
+        openPage("gadajka.qml")
+    }
+
+    // ---------- tapeta i widgety ----------
+    property string wall: "fale"          // fale / noc / mieta / zachod / file:///...
+    property bool widgets: true
+    readonly property var walls: [
+        { id: "fale", name: "Fale", a: "#06231a", b: "#04140d", c: "#0a1f12" },
+        { id: "noc", name: "Noc", a: "#050d1a", b: "#02060d", c: "#0b1424" },
+        { id: "mieta", name: "Mieta", a: "#0d3b2e", b: "#062019", c: "#0f4434" },
+        { id: "zachod", name: "Zachod", a: "#2b0d0d", b: "#120606", c: "#1f2b0d" }
+    ]
+    function wallDef() { for (var i = 0; i < walls.length; i++) if (walls[i].id === wall) return walls[i]; return walls[0] }
+    property bool wallPicker: false
+
+    // ---------- wyszukiwarka ----------
+    property bool searchOpen: false
+    property string query: ""
+    function searchResults() {
+        var q = query.trim().toLowerCase(), r = [], seen = {}
+        if (!q) return r
+        var d = tick + apps.length + games.length
+        for (var c = 0; c < cats.length; c++) {
+            itemsFor(c).forEach(function(it) {
+                if (!it || it.kind === "none" && !it.sub) return
+                var key = it.title + "|" + (it.arg || it.kind)
+                if (seen[key]) return
+                if ((it.title + " " + (it.sub || "")).toLowerCase().indexOf(q) >= 0) { seen[key] = 1; r.push({ it: it, cat: cats[c].name }) }
+            })
+        }
+        return r.slice(0, 40)
     }
     function toast(t) { toastText.text = t; toastAnim.restart() }
 
@@ -279,9 +316,12 @@ Rectangle {
             r.push({ title: "Gadajka", sub: me ? "Czat Jajferkag: serwery i wiadomosci" : "Najpierw zaloguj sie kontem Jajferkag", icon: icons + "apps/scalable/messaging-app-symbolic.svg", kind: "gadajka" })
             if (gamesErr) r.push({ title: gamesErr, sub: "Stuknij, zeby sprobowac znowu", icon: icons + "actions/scalable/reload.svg", kind: "games", red: true })
             else if (!games.length) r.push({ title: "Wczytuje gry...", sub: "", icon: "", kind: "none" })
+            r.splice(1, 0, { title: "Sklep Startax", sub: "Apki i gry na tablet jednym stuknieciem", icon: icons + "apps/scalable/ubuntu-store-symbolic.svg", kind: "store" })
             games.forEach(function(g) {
-                r.push({ title: g.title, sub: (g.official ? "MikroStudios · " : "") + g.category + " · " + g.downloads + " pobran",
-                         icon: icons + "apps/scalable/system-users-symbolic.svg", kind: "none" })
+                var pl = String(g.platforms || "windows").split(",")
+                var names = { windows: "Windows", macos: "macOS", linux: "Linux", startax: "Startax" }
+                r.push({ title: g.title, sub: (pl.indexOf("startax") >= 0 ? "Na tablet! · " : "") + pl.map(function(x) { return names[x] || x }).join(", "),
+                         icon: icons + "apps/scalable/system-users-symbolic.svg", kind: "game", arg: g.id })
             })
         } else if (c === 4) {
             r.push({ title: "WiFi", sub: wifiState, icon: icons + "devices/scalable/network-wifi-symbolic.svg", kind: "url", arg: "settings:///system/wifi" })
@@ -291,6 +331,8 @@ Rectangle {
             r.push({ title: "Aktualizacje", sub: updSub(), icon: icons + "actions/scalable/reload.svg", kind: "update", red: !!(upd && upd.available) })
             r.push({ title: "Uklad menu", sub: layoutMode === 0 ? "Krzyzowe" : "Kafelki", icon: icons + "actions/scalable/view-grid-symbolic.svg", kind: "layout" })
             r.push({ title: "Kolor", sub: accents[accentIdx].name, icon: icons + "actions/scalable/edit.svg", kind: "accent" })
+            r.push({ title: "Tapeta", sub: wall.indexOf("file:") === 0 ? "Twoje zdjecie" : wallDef().name, icon: icons + "actions/scalable/image-x-generic-symbolic.svg", kind: "wall" })
+            r.push({ title: "Widgety", sub: widgets ? "Wlaczone (zegar, bateria, Jajferkag)" : "Wylaczone", icon: icons + "actions/scalable/view-grid-symbolic.svg", kind: "widgets" })
             r.push({ title: "Animacje", sub: fx ? "Pelne" : "Wylaczone (szybciej, mniej baterii)", icon: icons + "actions/scalable/media-playback-start.svg", kind: "fx" })
             r.push({ title: "Wyjscie: gest od lewej", sub: exitLeft ? "Wlaczone · przesun palcem od lewej krawedzi" : "Wylaczone", icon: icons + "actions/scalable/go-next.svg", kind: "exitLeft" })
             r.push({ title: "Wyjscie: gest od dolu", sub: exitBottom ? "Wlaczone · przesun palcem z dolu do gory" : "Wylaczone", icon: icons + "actions/scalable/go-up.svg", kind: "exitBottom" })
@@ -323,6 +365,10 @@ Rectangle {
         else if (it.kind === "games") { gamesErr = ""; loadGames() }
         else if (it.kind === "update") updAction()
         else if (it.kind === "gadajka") openGadajka()
+        else if (it.kind === "store") openPage("sklep.qml")
+        else if (it.kind === "game") openPage("sklep.qml", it.arg)
+        else if (it.kind === "wall") wallPicker = true
+        else if (it.kind === "widgets") { widgets = !widgets; save("widgets", widgets ? "1" : "0") }
         else if (it.kind === "fx") { fx = !fx; save("fx", fx ? "1" : "0") }
         else if (/^exit/.test(it.kind)) toggleExit(it.kind)
         if (it.kind !== "url") tick++
@@ -346,6 +392,8 @@ Rectangle {
         layoutMode = parseInt(load("layout", "0"))
         accentIdx = parseInt(load("accent", "0"))
         fx = load("fx", "1") === "1"
+        wall = load("wall", "fale")
+        widgets = load("widgets", "1") === "1"
         exitLeft = load("exitLeft", "1") === "1"
         exitBottom = load("exitBottom", "1") === "1"
         exitButton = load("exitButton", "0") === "1"
@@ -368,13 +416,24 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: "#06231a" }
-            GradientStop { position: 0.55; color: "#04140d" }
-            GradientStop { position: 1.0; color: "#0a1f12" }
+            GradientStop { position: 0.0; color: root.wallDef().a; Behavior on color { ColorAnimation { duration: dur(600) } } }
+            GradientStop { position: 0.55; color: root.wallDef().b; Behavior on color { ColorAnimation { duration: dur(600) } } }
+            GradientStop { position: 1.0; color: root.wallDef().c; Behavior on color { ColorAnimation { duration: dur(600) } } }
         }
     }
+    Image {   // wlasne zdjecie
+        id: wallImg
+        anchors.fill: parent
+        visible: root.wall.indexOf("file:") === 0
+        source: visible ? root.wall : ""
+        asynchronous: true; fillMode: Image.PreserveAspectCrop
+        sourceSize.width: 1200
+        opacity: status === Image.Ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: dur(500) } }
+        Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.45 }   // przyciemnienie pod napisy
+    }
     Repeater {   // plynace fale
-        model: 3
+        model: root.wall.indexOf("file:") === 0 ? 0 : 3
         Rectangle {
             width: root.width * 2.2; height: root.height * 0.22
             x: -root.width * 0.6
@@ -415,6 +474,13 @@ Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 36 * u
             anchors.verticalCenter: parent.verticalCenter
             spacing: 22 * u
+            Rectangle {
+                visible: root.started
+                width: 140 * u; height: 60 * u; radius: 30 * u; anchors.verticalCenter: parent.verticalCenter
+                color: sbm.pressed ? "#16473a" : "#0f3326"; border.color: "#1d5a43"; border.width: 2 * u
+                Text { anchors.centerIn: parent; text: "Szukaj"; color: root.accent; font.pixelSize: 28 * u; font.family: root.fontName }
+                MouseArea { id: sbm; anchors.fill: parent; onClicked: { root.query = ""; root.searchOpen = true; searchIn.forceActiveFocus() } }
+            }
             Text { visible: !!(upd && upd.available); text: "Aktualizacja!"; color: root.cRed; font.bold: true; font.pixelSize: 30 * u; font.family: root.fontName; anchors.verticalCenter: parent.verticalCenter }
             Text { text: me ? me.name : "gosc"; color: root.cDim; font.pixelSize: 30 * u; font.family: root.fontName; anchors.verticalCenter: parent.verticalCenter }
             Text { visible: !embedded; text: wifiState === "polaczone" ? "WiFi" : "WiFi ✕"; color: wifiState === "polaczone" ? root.accent : root.cRed; font.pixelSize: 30 * u; font.family: root.fontName; anchors.verticalCenter: parent.verticalCenter }
@@ -522,6 +588,52 @@ Rectangle {
         property real dragX: 0
         property real dragY: 0
         property var items: itemsFor(cat)
+
+        // widgety: zegar, bateria, Jajferkag
+        Row {
+            id: widgetRow
+            visible: root.widgets && root.width < root.height
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: topBar.height + 26 * u
+            spacing: 22 * u
+            readonly property real wh: Math.max(120 * u, cross.rowY - topBar.height - 60 * u)
+            Rectangle {   // zegar
+                width: 470 * u; height: widgetRow.wh; radius: 34 * u
+                color: "#990d2b20"; border.color: "#1d5a43"; border.width: 2 * u
+                Column {
+                    anchors.centerIn: parent
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(clock.now, "HH:mm"); color: root.cText; font.pixelSize: Math.min(110 * u, widgetRow.wh * 0.5); font.bold: true; font.family: root.fontName }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: clock.now.toLocaleDateString(Qt.locale("pl_PL"), "dddd, d MMMM"); color: root.cDim; font.pixelSize: 30 * u; font.family: root.fontName }
+                }
+            }
+            Rectangle {   // bateria
+                width: 290 * u; height: widgetRow.wh; radius: 34 * u
+                color: "#990d2b20"; border.color: "#1d5a43"; border.width: 2 * u
+                property real pct: Math.max(0, Math.min(100, parseInt(root.battPct) || 0))
+                Rectangle {   // pasek naladowania od dolu
+                    anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 2 * u
+                    height: (parent.height - 4 * u) * parent.pct / 100; radius: 32 * u
+                    color: parent.pct < 15 ? Qt.rgba(1, 0.35, 0.35, 0.25) : Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.18)
+                    Behavior on height { NumberAnimation { duration: dur(800); easing.type: Easing.OutCubic } }
+                }
+                Column {
+                    anchors.centerIn: parent
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.battPct + "%"; color: parent.parent.pct < 15 ? root.cRed : root.cText; font.pixelSize: Math.min(80 * u, widgetRow.wh * 0.4); font.bold: true; font.family: root.fontName }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.battStatus === "laduje sie" ? "laduje ⚡" : root.battStatus; color: root.cDim; font.pixelSize: 28 * u; font.family: root.fontName }
+                }
+            }
+            Rectangle {   // Jajferkag
+                width: 290 * u; height: widgetRow.wh; radius: 34 * u
+                color: jwm.pressed ? "#16473a" : "#990d2b20"; border.color: "#1d5a43"; border.width: 2 * u
+                Column {
+                    anchors.centerIn: parent; width: parent.width - 40 * u
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Jajferkag"; color: root.accent; font.pixelSize: 32 * u; font.bold: true; font.family: root.fontName }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: root.me ? root.me.name : "gosc"; color: root.cText; font.pixelSize: 36 * u; font.family: root.fontName }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.games.length ? root.games.length + " gier i apek" : ""; color: root.cDim; font.pixelSize: 24 * u; font.family: root.fontName }
+                }
+                MouseArea { id: jwm; anchors.fill: parent; onClicked: root.openPage("sklep.qml") }
+            }
+        }
 
         // kategorie poziomo przez srodek
         Item {
@@ -820,24 +932,131 @@ Rectangle {
         }
     }
 
-    // Gadajka wjezdza od dolu na caly ekran
+    // strony (Gadajka, Sklep) wjezdzaja od dolu na caly ekran
     Loader {
-        id: gadajkaLd
+        id: pageLd
         width: parent.width; height: parent.height
         z: 50
         active: false
-        y: root.gadajkaOpen ? 0 : root.height
+        y: root.pageOpen ? 0 : root.height
         Behavior on y { NumberAnimation { duration: dur(380); easing.type: Easing.OutCubic } }
         visible: y < root.height
-        onYChanged: if (y >= root.height && !root.gadajkaOpen) active = false
-        source: "gadajka.qml"
+        onYChanged: if (y >= root.height && !root.pageOpen) { active = false; root.pageSrc = "" }
+        source: root.pageSrc
         onLoaded: {
-            item.token = Qt.binding(function() { return root.token })
+            if (item.hasOwnProperty("token")) item.token = Qt.binding(function() { return root.token })
+            if (item.hasOwnProperty("startApp")) item.startApp = root.startApp
+            if (item.hasOwnProperty("focusId")) item.focusId = root.pageFocus
             item.api = root.api
             item.accent = Qt.binding(function() { return root.accent })
             item.fontName = root.fontName
             item.fx = Qt.binding(function() { return root.fx })
-            item.close = function() { root.gadajkaOpen = false }
+            item.close = function() { root.pageOpen = false }
+        }
+    }
+
+    // ---------- wyszukiwarka ----------
+    Rectangle {
+        id: searchLayer
+        anchors.fill: parent; z: 45
+        color: "#e604140d"
+        opacity: root.searchOpen ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: dur(220) } }
+        MouseArea { anchors.fill: parent; onClicked: root.searchOpen = false }
+        Rectangle {
+            id: sbox
+            x: 40 * u; y: (root.searchOpen ? 60 : 20) * u
+            Behavior on y { NumberAnimation { duration: dur(320); easing.type: Easing.OutBack } }
+            width: parent.width - 80 * u; height: 120 * u; radius: 60 * u
+            color: "#0f3326"; border.color: root.accent; border.width: 3 * u
+            TextInput {
+                id: searchIn
+                anchors.fill: parent; anchors.leftMargin: 50 * u; anchors.rightMargin: 130 * u
+                verticalAlignment: TextInput.AlignVCenter
+                color: root.cText; font.pixelSize: 44 * u; font.family: root.fontName
+                inputMethodHints: Qt.ImhNoPredictiveText
+                onTextChanged: root.query = text
+                onVisibleChanged: if (!visible) text = ""
+                Text { visible: !searchIn.text; text: "Szukaj apek, ustawien, gier..."; color: "#5f8f7a"; font: searchIn.font; anchors.verticalCenter: parent.verticalCenter }
+            }
+            Text {
+                anchors.right: parent.right; anchors.rightMargin: 46 * u; anchors.verticalCenter: parent.verticalCenter
+                text: "✕"; color: root.cDim; font.pixelSize: 44 * u
+                MouseArea { anchors.fill: parent; anchors.margins: -20 * u; onClicked: root.searchOpen = false }
+            }
+        }
+        ListView {
+            id: sres
+            anchors.top: sbox.bottom; anchors.topMargin: 30 * u
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            clip: true
+            model: root.searchOpen ? root.searchResults() : []
+            delegate: Item {
+                width: sres.width; height: 130 * u
+                Rectangle {
+                    anchors.fill: parent; anchors.leftMargin: 40 * u; anchors.rightMargin: 40 * u; anchors.bottomMargin: 10 * u
+                    radius: 24 * u; color: srm.pressed ? "#16473a" : "#0d2b20"; border.color: "#1d5a43"; border.width: 2 * u
+                    Column {
+                        x: 34 * u; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 260 * u
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.it.title; color: modelData.it.red ? root.cRed : root.cText; font.pixelSize: 38 * u; font.family: root.fontName }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.it.sub || ""; visible: text !== ""; color: root.cDim; font.pixelSize: 26 * u; font.family: root.fontName }
+                    }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 34 * u; anchors.verticalCenter: parent.verticalCenter; text: modelData.cat; color: root.accent; font.pixelSize: 26 * u; font.family: root.fontName }
+                    MouseArea { id: srm; anchors.fill: parent; onClicked: { root.searchOpen = false; root.activate(modelData.it) } }
+                }
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter; y: 40 * u
+                visible: root.query.trim() !== "" && !sres.count
+                text: "Nic nie znalazlem"; color: root.cDim; font.pixelSize: 34 * u; font.family: root.fontName
+            }
+        }
+    }
+
+    // ---------- wybor tapety ----------
+    Rectangle {
+        anchors.fill: parent; z: 46
+        color: "#f004140d"
+        opacity: root.wallPicker ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: dur(220) } }
+        MouseArea { anchors.fill: parent }
+        FolderListModel { id: picsA; folder: "file:///home/phablet/Pictures"; nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.JPG"]; showDirs: false; sortField: FolderListModel.Time }
+        FolderListModel { id: picsB; folder: "file:///home/phablet/Pictures/com.ubuntu.camera"; nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.JPG"]; showDirs: false; sortField: FolderListModel.Time }
+        Text { x: 40 * u; y: 50 * u; text: "Tapeta"; color: root.cText; font.pixelSize: 56 * u; font.bold: true; font.family: root.fontName }
+        Text {
+            anchors.right: parent.right; anchors.rightMargin: 50 * u; y: 50 * u
+            text: "Gotowe"; color: root.accent; font.pixelSize: 40 * u; font.family: root.fontName
+            MouseArea { anchors.fill: parent; anchors.margins: -20 * u; onClicked: root.wallPicker = false }
+        }
+        GridView {
+            id: wgrid
+            anchors.fill: parent; anchors.topMargin: 150 * u
+            leftMargin: 24 * u; rightMargin: 24 * u
+            cellWidth: (width - 48 * u) / 3; cellHeight: cellWidth * 1.55
+            clip: true
+            model: {
+                var r = root.walls.map(function(w) { return { id: w.id, name: w.name, w: w } })
+                var add = function(m) { for (var i = 0; i < m.count && r.length < 60; i++) r.push({ id: "" + m.get(i, "fileURL"), name: "" }) }
+                if (root.wallPicker) { add(picsB); add(picsA) }
+                return r
+            }
+            delegate: Item {
+                width: wgrid.cellWidth; height: wgrid.cellHeight
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: 14 * u; radius: 26 * u; clip: true
+                    border.color: root.wall === modelData.id ? root.accent : "#1d5a43"; border.width: (root.wall === modelData.id ? 6 : 2) * u
+                    color: modelData.w ? modelData.w.b : "#0d2b20"
+                    Rectangle { visible: !!modelData.w; anchors.fill: parent; anchors.margins: parent.border.width; radius: parent.radius
+                        gradient: Gradient { GradientStop { position: 0; color: modelData.w ? modelData.w.a : "black" } GradientStop { position: 1; color: modelData.w ? modelData.w.c : "black" } } }
+                    Image { visible: !modelData.w; anchors.fill: parent; anchors.margins: parent.border.width; source: modelData.w ? "" : modelData.id; asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.width: 360 }
+                    Text { anchors.centerIn: parent; text: modelData.name; color: root.cText; font.pixelSize: 36 * u; font.bold: true; font.family: root.fontName }
+                    scale: wm.pressed ? 0.94 : 1
+                    Behavior on scale { NumberAnimation { duration: dur(140); easing.type: Easing.OutBack } }
+                    MouseArea { id: wm; anchors.fill: parent; onClicked: { root.wall = modelData.id; root.save("wall", modelData.id); root.tick++ } }
+                }
+            }
         }
     }
 }
