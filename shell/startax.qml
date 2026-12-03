@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.2"
+    readonly property string version: "0.5.3"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -350,7 +350,12 @@ Rectangle {
             if (gamesErr) r.push({ title: gamesErr, sub: "Stuknij, zeby sprobowac znowu", icon: icons + "actions/scalable/reload.svg", kind: "games", red: true })
             else if (!games.length) r.push({ title: "Wczytuje gry...", sub: "", icon: "", kind: "none" })
             r.splice(1, 0, { title: "Sklep Startax", sub: "Apki i gry na tablet jednym stuknieciem", icon: icons + "apps/scalable/ubuntu-store-symbolic.svg", kind: "store" })
+            // aplikacje (Notatnik, Kalkulator...) jako jeden folder - otwiera go Sklep
+            var appsF = games.filter(function(g) { return g.category === "aplikacje" })
+            if (appsF.length) r.push({ title: "Aplikacje (" + appsF.length + ")", sub: appsF.map(function(g) { return g.title }).join(", "),
+                                       icon: icons + "places/scalable/folder-symbolic.svg", kind: "game", arg: "__aplikacje" })
             games.forEach(function(g) {
+                if (g.category === "aplikacje") return
                 var pl = String(g.platforms || "windows").split(",")
                 var names = { windows: "Windows", macos: "macOS", linux: "Linux", startax: "Startax" }
                 r.push({ title: g.title, sub: (pl.indexOf("startax") >= 0 ? "Na tablet! · " : "") + pl.map(function(x) { return names[x] || x }).join(", "),

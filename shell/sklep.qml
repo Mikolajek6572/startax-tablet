@@ -27,6 +27,18 @@ Rectangle {
     property bool loading: true
     property int tab: 0                  // 0 na tablet, 1 wszystko
     property var open_: null             // szczegoly gry
+    property bool folder: false          // otwarty folder "Aplikacje"
+    function isApp(g) { return g.category === "aplikacje" }
+    // lista: aplikacje (Notatnik, Kalkulator...) siedza w folderze, zeby nie mieszaly sie z grami
+    function shown(t) {
+        var list = games.filter(function(g) { return t === 1 || onTablet(g) })
+        if (folder) return list.filter(isApp)
+        var apps = list.filter(isApp)
+        var rest = list.filter(function(g) { return !isApp(g) })
+        if (apps.length) rest.unshift({ id: "__aplikacje", folder: true, title: "Aplikacje", apps: apps,
+                                        short: apps.map(function(g) { return g.title }).join(", ") })
+        return rest
+    }
     property string busyId: ""
     property string msg: ""
 
@@ -51,6 +63,7 @@ Rectangle {
             loading = false
             if (st === 200 && d && d.games) {
                 games = d.games
+                if (focusId === "__aplikacje") { folder = true; focusId = "" }
                 if (focusId) { var f = games.filter(function(g) { return g.id === focusId }); if (f.length) open_ = f[0]; focusId = "" }
             } else err = st === 0 ? "Brak internetu" : "Serwer: blad " + st
         })
@@ -92,11 +105,11 @@ Rectangle {
             width: 90 * u; height: 90 * u; radius: 45 * u
             color: bk.pressed ? "#16473a" : "transparent"
             Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -6 * u; text: "‹"; color: s.accent; font.pixelSize: 80 * u; font.family: s.fontName }
-            MouseArea { id: bk; anchors.fill: parent; onClicked: s.open_ ? s.open_ = null : (s.close && s.close()) }
+            MouseArea { id: bk; anchors.fill: parent; onClicked: s.open_ ? s.open_ = null : (s.folder ? s.folder = false : (s.close && s.close())) }
         }
         Text {
             x: 130 * u; anchors.verticalCenter: parent.verticalCenter
-            text: s.open_ ? s.open_.title : "Sklep Startax"
+            text: s.open_ ? s.open_.title : (s.folder ? "Sklep Startax › Aplikacje" : "Sklep Startax")
             width: parent.width - 160 * u; elide: Text.ElideRight
             color: s.cText; font.pixelSize: 46 * u; font.bold: true; font.family: s.fontName
         }
@@ -129,7 +142,7 @@ Rectangle {
             cellWidth: (width - 36 * u) / (s.width > s.height ? 4 : 2)
             cellHeight: cellWidth * 0.56 + 230 * u
             clip: true
-            model: { var t = s.tab; return s.games.filter(function(g) { return t === 1 || s.onTablet(g) }) }
+            model: { var t = s.tab; s.folder; return s.shown(t) }
             populate: Transition {
                 enabled: s.fx
                 SequentialAnimation {
@@ -146,23 +159,36 @@ Rectangle {
                 Behavior on scale { NumberAnimation { duration: s.dur(140); easing.type: Easing.OutBack } }
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 14 * u; radius: 28 * u; clip: true
-                    color: s.cCard; border.color: s.installed[modelData.id] ? s.accent : "#1d5a43"; border.width: 2 * u
+                    color: s.cCard; border.color: s.installed[modelData.id] || modelData.folder ? s.accent : "#1d5a43"; border.width: 2 * u
+                    // folder: okladki 4 apek w kratce
+                    Grid {
+                        visible: !!modelData.folder
+                        width: parent.width; height: parent.width * 0.56; columns: 2; padding: 10 * u; spacing: 8 * u
+                        Repeater {
+                            model: modelData.folder ? modelData.apps.slice(0, 4) : []
+                            Rectangle {
+                                width: (parent.width - 28 * u) / 2; height: (parent.height - 28 * u) / 2; radius: 14 * u; clip: true; color: "#16473a"
+                                Image { anchors.fill: parent; source: modelData.has_cover ? s.api + "/games/" + modelData.id + "/cover" : ""; sourceSize.width: 320; asynchronous: true; fillMode: Image.PreserveAspectCrop }
+                            }
+                        }
+                    }
                     Image {
                         id: cov
+                        visible: !modelData.folder
                         width: parent.width; height: parent.width * 0.56
                         source: modelData.has_cover ? s.api + "/games/" + modelData.id + "/cover" : ""
                         sourceSize.width: 640; asynchronous: true; fillMode: Image.PreserveAspectCrop
-                        Rectangle { anchors.fill: parent; color: "#16473a"; visible: cov.status !== Image.Ready
+                        Rectangle { anchors.fill: parent; color: "#16473a"; visible: cov.status !== Image.Ready && !modelData.folder
                             Text { anchors.centerIn: parent; text: modelData.title.charAt(0); color: s.accent; font.pixelSize: 90 * u; font.bold: true; font.family: s.fontName } }
                     }
                     Column {
                         x: 22 * u; y: cov.height + 14 * u; width: parent.width - 44 * u; spacing: 6 * u
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.title; color: s.cText; font.pixelSize: 34 * u; font.bold: true; font.family: s.fontName }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.folder ? "Folder: Aplikacje (" + modelData.apps.length + ")" : modelData.title; color: s.cText; font.pixelSize: 34 * u; font.bold: true; font.family: s.fontName }
                         Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap; text: modelData.short || ""; color: s.cDim; font.pixelSize: 24 * u; font.family: s.fontName; height: 64 * u }
                         Flow {
                             width: parent.width; spacing: 8 * u
                             Repeater {
-                                model: s.plats(modelData)
+                                model: modelData.folder ? [] : s.plats(modelData)
                                 Rectangle {
                                     height: 38 * u; width: pt.width + 24 * u; radius: 10 * u
                                     color: modelData === "startax" ? Qt.rgba(0.5, 0.96, 0.78, 0.18) : "#16473a"
@@ -171,7 +197,7 @@ Rectangle {
                             }
                         }
                     }
-                    MouseArea { id: gm; anchors.fill: parent; onClicked: s.open_ = modelData }
+                    MouseArea { id: gm; anchors.fill: parent; onClicked: modelData.folder ? s.folder = true : s.open_ = modelData }
                 }
             }
         }
