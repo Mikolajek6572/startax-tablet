@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# SartaX OS - aktualizacje pulpitu z GitHub Releases.
-# Dziala jako uzytkownik phablet, slucha tylko na 127.0.0.1:8765 (pulpit SartaX pyta go przez XHR).
+# Startax OS - aktualizacje pulpitu z GitHub Releases.
+# Dziala jako uzytkownik phablet, slucha tylko na 127.0.0.1:8765 (pulpit Startax pyta go przez XHR).
 # Python 3.5 (Ubuntu Touch 16.04) - bez f-stringow.
 import hashlib
 import json
@@ -12,9 +12,9 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-REPO = "Mikolajek6572/sartax-tablet"
+REPO = "Mikolajek6572/startax-tablet"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"
-HOME = os.path.expanduser("~/sartax/shell")
+HOME = os.path.expanduser("~/startax/shell")
 CURRENT = os.path.join(HOME, "current")
 BUILTIN = "0.2.0"          # wersja wbudowana w system (builtin.qml)
 CHECK_EVERY = 6 * 3600
@@ -39,7 +39,7 @@ def current_version():
     try:
         with open(CURRENT) as f:
             v = f.read().strip()
-        if v and os.path.isfile(os.path.join(HOME, v, "sartax.qml")):
+        if v and os.path.isfile(os.path.join(HOME, v, "startax.qml")):
             return v
     except OSError:
         pass
@@ -47,7 +47,7 @@ def current_version():
 
 
 def http_get(url, accept="application/vnd.github+json"):
-    req = urllib.request.Request(url, headers={"User-Agent": "SartaX-OS-updater", "Accept": accept})
+    req = urllib.request.Request(url, headers={"User-Agent": "Startax-OS-updater", "Accept": accept})
     return urllib.request.urlopen(req, timeout=30)
 
 
@@ -59,7 +59,7 @@ def check():
             tag = rel.get("tag_name", "").lstrip("v")
             asset = None
             for a in rel.get("assets", []):
-                if a.get("name") == "sartax-shell-" + tag + ".tar.gz":
+                if a.get("name") == "startax-shell-" + tag + ".tar.gz":
                     asset = a
             state["latest"] = tag
             state["notes"] = (rel.get("body") or "")[:600]
@@ -113,8 +113,8 @@ def install():
                     if name.startswith("..") or os.path.isabs(name) or not (m.isfile() or m.isdir()):
                         return {"ok": False, "error": "Podejrzana paczka: " + m.name}
                 t.extractall(work)
-            if not os.path.isfile(os.path.join(work, "sartax.qml")):
-                return {"ok": False, "error": "W paczce brak sartax.qml"}
+            if not os.path.isfile(os.path.join(work, "startax.qml")):
+                return {"ok": False, "error": "W paczce brak startax.qml"}
             shutil.rmtree(dest, ignore_errors=True)
             os.rename(work, dest)
             with open(CURRENT + ".tmp", "w") as f:

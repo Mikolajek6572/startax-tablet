@@ -3,7 +3,7 @@ import QtQuick.LocalStorage 2.0
 import Qt.labs.folderlistmodel 2.1
 import QtGraphicalEffects 1.0
 
-// SartaX OS - podglad interfejsu (menu krzyzowe / kafelki, logowanie Jajferkag, prawdziwe dane z tabletu)
+// Startax OS - pulpit (menu krzyzowe / kafelki, logowanie Jajferkag, prawdziwe dane z tabletu)
 Rectangle {
     id: root
     width: 1200; height: 1920
@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.3.0"
+    readonly property string version: "0.4.0"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -33,9 +33,15 @@ Rectangle {
         root[k] = v[k]; save(k, v[k] ? "1" : "0")
         toast(v[k] ? "Wlaczone" : "Wylaczone")
     }
+    // ---------- Gadajka (czat Jajferkag) ----------
+    property bool gadajkaOpen: false
+    function openGadajka() {
+        if (!token) { toast("Zaloguj sie najpierw kontem Jajferkag"); return }
+        gadajkaLd.active = true; gadajkaOpen = true
+    }
     function toast(t) { toastText.text = t; toastAnim.restart() }
 
-    // ---------- aktualizacje (program ~/sartax/updater na 127.0.0.1:8765) ----------
+    // ---------- aktualizacje (program ~/startax/updater na 127.0.0.1:8765) ----------
     property var upd: null
     property string updMsg: ""
     function updCall(method, path, cb) {
@@ -270,6 +276,7 @@ Rectangle {
             apps.forEach(function(a) { if (a && a.media === (c === 2)) r.push(a) })
             if (!r.length) r.push({ title: "Wczytuje...", sub: "", icon: "", kind: "none" })
         } else if (c === 3) {
+            r.push({ title: "Gadajka", sub: me ? "Czat Jajferkag: serwery i wiadomosci" : "Najpierw zaloguj sie kontem Jajferkag", icon: icons + "apps/scalable/messaging-app-symbolic.svg", kind: "gadajka" })
             if (gamesErr) r.push({ title: gamesErr, sub: "Stuknij, zeby sprobowac znowu", icon: icons + "actions/scalable/reload.svg", kind: "games", red: true })
             else if (!games.length) r.push({ title: "Wczytuje gry...", sub: "", icon: "", kind: "none" })
             games.forEach(function(g) {
@@ -287,7 +294,7 @@ Rectangle {
             r.push({ title: "Animacje", sub: fx ? "Pelne" : "Wylaczone (szybciej, mniej baterii)", icon: icons + "actions/scalable/media-playback-start.svg", kind: "fx" })
             r.push({ title: "Wyjscie: gest od lewej", sub: exitLeft ? "Wlaczone · przesun palcem od lewej krawedzi" : "Wylaczone", icon: icons + "actions/scalable/go-next.svg", kind: "exitLeft" })
             r.push({ title: "Wyjscie: gest od dolu", sub: exitBottom ? "Wlaczone · przesun palcem z dolu do gory" : "Wylaczone", icon: icons + "actions/scalable/go-up.svg", kind: "exitBottom" })
-            r.push({ title: "Wyjscie: przycisk SartaX", sub: exitButton ? "Wlaczony · plywajacy krzyzyk, mozna go przesuwac" : "Wylaczony", icon: icons + "actions/scalable/add.svg", kind: "exitButton" })
+            r.push({ title: "Wyjscie: przycisk Startax", sub: exitButton ? "Wlaczony · plywajacy krzyzyk, mozna go przesuwac" : "Wylaczony", icon: icons + "actions/scalable/add.svg", kind: "exitButton" })
             r.push({ title: "Ekran i jasnosc", sub: "Ustawienia Ubuntu", icon: icons + "status/scalable/display-brightness-symbolic.svg", kind: "url", arg: "settings:///system/brightness" })
             r.push({ title: "Dzwiek", sub: "Ustawienia Ubuntu", icon: icons + "devices/scalable/audio-speakers-symbolic.svg", kind: "url", arg: "settings:///system/sound" })
             r.push({ title: "Wszystkie ustawienia", sub: "", icon: icons + "actions/scalable/settings.svg", kind: "url", arg: "settings:///" })
@@ -296,7 +303,7 @@ Rectangle {
             r.push({ title: "Pamiec RAM", sub: memInfo, icon: icons + "actions/scalable/info.svg", kind: "none" })
             r.push({ title: "Jadro", sub: kernel, icon: icons + "actions/scalable/info.svg", kind: "none" })
             r.push({ title: "Czas pracy", sub: uptimeStr, icon: icons + "actions/scalable/clock.svg", kind: "none" })
-            r.push({ title: "SartaX OS", sub: "wersja " + version + " · baza Ubuntu Touch (Halium 9)", icon: icons + "actions/scalable/info.svg", kind: "none" })
+            r.push({ title: "Startax OS", sub: "wersja " + version + " · baza Ubuntu Touch (Halium 9)", icon: icons + "actions/scalable/info.svg", kind: "none" })
         }
         return r
     }
@@ -315,6 +322,7 @@ Rectangle {
         else if (it.kind === "login") started = false
         else if (it.kind === "games") { gamesErr = ""; loadGames() }
         else if (it.kind === "update") updAction()
+        else if (it.kind === "gadajka") openGadajka()
         else if (it.kind === "fx") { fx = !fx; save("fx", fx ? "1" : "0") }
         else if (/^exit/.test(it.kind)) toggleExit(it.kind)
         if (it.kind !== "url") tick++
@@ -391,7 +399,7 @@ Rectangle {
         z: 10
         Text {
             x: 36 * u; anchors.verticalCenter: parent.verticalCenter
-            text: "Sarta<font color='" + root.cRed + "'>X</font>"
+            text: "Starta<font color='" + root.cRed + "'>x</font>"
             textFormat: Text.StyledText
             color: root.accent; font.pixelSize: 44 * u; font.family: root.fontName; font.bold: true
         }
@@ -430,7 +438,7 @@ Rectangle {
             spacing: 30 * u
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Sarta<font color='" + root.cRed + "'>X</font> OS"
+                text: "Starta<font color='" + root.cRed + "'>x</font> OS"
                 textFormat: Text.StyledText
                 color: root.accent; font.pixelSize: 130 * u; font.family: root.fontName; font.bold: true
             }
@@ -809,6 +817,27 @@ Rectangle {
             }
             PauseAnimation { duration: 1600 }
             NumberAnimation { target: toastBox; property: "opacity"; to: 0; duration: dur(300) }
+        }
+    }
+
+    // Gadajka wjezdza od dolu na caly ekran
+    Loader {
+        id: gadajkaLd
+        width: parent.width; height: parent.height
+        z: 50
+        active: false
+        y: root.gadajkaOpen ? 0 : root.height
+        Behavior on y { NumberAnimation { duration: dur(380); easing.type: Easing.OutCubic } }
+        visible: y < root.height
+        onYChanged: if (y >= root.height && !root.gadajkaOpen) active = false
+        source: "gadajka.qml"
+        onLoaded: {
+            item.token = Qt.binding(function() { return root.token })
+            item.api = root.api
+            item.accent = Qt.binding(function() { return root.accent })
+            item.fontName = root.fontName
+            item.fx = Qt.binding(function() { return root.fx })
+            item.close = function() { root.gadajkaOpen = false }
         }
     }
 }

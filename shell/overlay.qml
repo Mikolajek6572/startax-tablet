@@ -3,7 +3,7 @@ import QtQuick.LocalStorage 2.0
 import Ubuntu.Components 1.3
 import Ubuntu.Gestures 0.1
 
-// SartaX OS - warstwa nad aplikacjami: sposoby wyjscia do pulpitu SartaX.
+// Startax OS - warstwa nad aplikacjami: sposoby wyjscia do pulpitu Startax.
 // Ustawienia czyta z tej samej bazy co pulpit (Ustawienia > Wyjscie z aplikacji).
 Item {
     id: ov
@@ -73,7 +73,7 @@ Item {
     Text {
         visible: leftEdge.dragging && leftEdge.distance > ov.width * 0.12
         x: 30; anchors.verticalCenter: parent.verticalCenter
-        text: "SartaX"; color: "#03140c"; font.bold: true; font.pixelSize: 40
+        text: "Startax"; color: "#03140c"; font.bold: true; font.pixelSize: 40
     }
 
     // ---------- gest od dolu ----------
@@ -94,7 +94,7 @@ Item {
         Behavior on width { NumberAnimation { duration: 150 } }
     }
 
-    // ---------- plywajacy przycisk SartaX ----------
+    // ---------- plywajacy przycisk Startax ----------
     Item {
         id: btn
         width: 110; height: 110

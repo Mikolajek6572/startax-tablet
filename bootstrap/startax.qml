@@ -1,7 +1,7 @@
 import QtQuick 2.9
 
-// SartaX OS - ladowarka pulpitu.
-// Laduje najnowsza zainstalowana wersje z ~/sartax/shell/<wersja>/sartax.qml (z aktualizacji z GitHuba),
+// Startax OS - ladowarka pulpitu.
+// Laduje najnowsza zainstalowana wersje z ~/startax/shell/<wersja>/startax.qml (z aktualizacji z GitHuba),
 // a gdy jej nie ma albo sie nie laduje - wersje wbudowana (builtin.qml obok tego pliku).
 Item {
     id: boot
@@ -18,13 +18,13 @@ Item {
             var v = (x.responseText || "").trim()
             if (/^[0-9]+(\.[0-9]+)*$/.test(v)) {
                 version = v
-                shell.source = "file:///home/phablet/sartax/shell/" + v + "/sartax.qml"
+                shell.source = "file:///home/phablet/startax/shell/" + v + "/startax.qml"
             } else {
                 version = ""
                 shell.source = builtinUrl
             }
         }
-        x.open("GET", "file:///home/phablet/sartax/shell/current?t=" + Date.now())
+        x.open("GET", "file:///home/phablet/startax/shell/current?t=" + Date.now())
         x.send()
     }
 
@@ -33,7 +33,7 @@ Item {
         anchors.fill: parent
         onStatusChanged: {
             if (status === Loader.Error && source != boot.builtinUrl) {
-                console.log("SartaX: wersja " + boot.version + " sie nie laduje, wracam do wbudowanej")
+                console.log("Startax: wersja " + boot.version + " sie nie laduje, wracam do wbudowanej")
                 boot.version = ""
                 source = boot.builtinUrl
             }
