@@ -179,43 +179,8 @@ def restart_later():
     threading.Thread(target=go, daemon=True).start()
 
 
-# skroty do stron w systemowym webapp-container (prawdziwa strona, tylko w osobnym okienku jak apka)
-SHORTCUTS = {
-    "startax-youtube": {
-        "name": "YouTube", "comment": "Filmy z YouTube",
-        "url": "https://m.youtube.com",
-        "patterns": "https?://*.youtube.com/*,https?://youtube.com/*,https?://youtu.be/*,https?://accounts.google.com/*,https?://*.google.com/*",
-        "icon": "/usr/share/icons/suru/apps/scalable/youtube-symbolic.svg",
-    },
-}
-
-
-def ensure_shortcuts():
-    try:
-        os.makedirs(DESKTOP, exist_ok=True)
-        for sid, s in SHORTCUTS.items():
-            text = ("[Desktop Entry]\nVersion=1.0\nType=Application\nTerminal=false\n"
-                    "Name=" + s["name"] + "\nComment=" + s["comment"] + "\n"
-                    "Exec=webapp-container --app-id=" + sid + " --store-session-cookies --enable-back-forward"
-                    " --webappUrlPatterns=" + s["patterns"] + " " + s["url"] + "\n"
-                    "Icon=" + s["icon"] + "\nX-Ubuntu-Touch=true\nX-Ubuntu-Single-Instance=true\n")
-            p = os.path.join(DESKTOP, sid + ".desktop")
-            try:
-                with open(p) as f:
-                    if f.read() == text:
-                        continue
-            except OSError:
-                pass
-            with open(p + ".tmp", "w") as f:
-                f.write(text)
-            os.rename(p + ".tmp", p)
-    except OSError:
-        pass
-
-
 def apply_system(src_dir):
     """Zmiany w unity8 (pasek, ekran startowy) przez dev overlay w domu - wchodza po ponownym uruchomieniu."""
-    ensure_shortcuts()
     uni = os.path.join(BASE, "dev", "unity8")
     patch = os.path.join(src_dir, "patch-unity8-v3.py")
     if not (os.path.isfile(os.path.join(uni, "Shell.qml")) and os.path.isfile(patch)):
@@ -327,7 +292,15 @@ def app_install(gid):
             icon = os.path.join(dest, os.path.normpath(man.get("icon") or "icon.png"))
             name = re.sub(r"[\r\n]", " ", str(man.get("name") or g.get("title") or gid))[:60]
             os.makedirs(DESKTOP, exist_ok=True)
-            if web:
+            url = man.get("url")
+            if url:
+                # apka-link do prawdziwej strony (np. YouTube): adres i wzorce bez spacji i znakow nowej linii
+                pats = man.get("patterns") or ""
+                if not re.match(r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/?=&%-]*)?$", url) or not re.match(r"^[A-Za-z0-9?:/*.,_-]*$", pats):
+                    return {"ok": False, "error": "Zly adres apki"}
+                exe = ("webapp-container --app-id=startax-app-" + gid + " --store-session-cookies --enable-back-forward"
+                       + (" --webappUrlPatterns=" + pats if pats else "") + " " + url)
+            elif web:
                 exe = ("webapp-container --app-id=startax-app-" + gid + " --store-session-cookies file://"
                        + os.path.join(dest, main))
             else:
@@ -421,7 +394,6 @@ def loop():
 
 
 if __name__ == "__main__":
-    ensure_shortcuts()
     cur = os.path.join(HOME, current_version())
     if os.path.isdir(cur):
         apply_system(cur)
