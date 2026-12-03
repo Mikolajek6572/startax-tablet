@@ -12,7 +12,7 @@ Rectangle {
     property bool embedded: false        // true = wbudowany w powloke (pulpit)
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
-    readonly property string version: "0.2.0"
+    readonly property string version: "0.2.1"
 
     // ---------- aktualizacje (program ~/sartax/updater na 127.0.0.1:8765) ----------
     property var upd: null
