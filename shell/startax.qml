@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.1"
+    readonly property string version: "0.5.2"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -91,6 +91,33 @@ Rectangle {
         }
         x.open(method, "http://127.0.0.1:8765" + path)
         x.send()
+    }
+    // stary program aktualizacji (sprzed 0.5.2) nie umie sie sam podmienic: pulpit wgrywa mu nowa wersje
+    // z wlasnej paczki (sprawdzonej suma z GitHuba); zadziala po ponownym uruchomieniu tabletu
+    property bool updFixed: false
+    function fixOldUpdater() {
+        var here = String(Qt.resolvedUrl("."))
+        if (here.indexOf("/sartax/shell/") < 0) return
+        updCall("GET", "/apps", function(st, d) {
+            if (st !== 404) return
+            var g = new XMLHttpRequest()
+            g.onreadystatechange = function() {
+                if (g.readyState !== XMLHttpRequest.DONE || (g.responseText || "").indexOf("def self_update") < 0) return
+                var body = g.responseText
+                var target = String(Qt.resolvedUrl("../../updater/sartax-update.py"))
+                var w = new XMLHttpRequest()
+                w.onreadystatechange = function() {
+                    if (w.readyState !== XMLHttpRequest.DONE) return
+                    readFile(target.replace("file://", ""), function(t) {
+                        if (t === body) { updFixed = true; toast("Program aktualizacji odswiezony - uruchom tablet ponownie") }
+                    })
+                }
+                w.open("PUT", target)
+                w.send(body)
+            }
+            g.open("GET", Qt.resolvedUrl("startax-update.py"))
+            g.send()
+        })
     }
     function updRefresh() {
         updCall("GET", "/status", function(st, d) { upd = d; tick++ })
@@ -406,6 +433,7 @@ Rectangle {
         exitButton = load("exitButton", "0") === "1"
         token = load("token", "")
         refreshSystem(); loadGames(); checkMe()
+        fixOldUpdater()
         intro.start()
     }
 

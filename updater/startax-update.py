@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -15,7 +17,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 REPO = "Mikolajek6572/startax-tablet"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"
-HOME = os.path.expanduser("~/startax/shell")
+ME = os.path.abspath(__file__)
+# ~/startax (nowy uklad) albo ~/sartax (stary uklad, sprzed migracji) - liczone od miejsca tego pliku
+BASE = os.path.dirname(os.path.dirname(ME))
+LEGACY = os.path.basename(BASE) == "sartax"
+MAIN = "sartax.qml" if LEGACY else "startax.qml"
+ASSET = "sartax-shell-" if LEGACY else "startax-shell-"
+HOME = os.path.join(BASE, "shell")
 CURRENT = os.path.join(HOME, "current")
 BUILTIN = "0.2.0"          # wersja wbudowana w system (builtin.qml)
 CHECK_EVERY = 6 * 3600
@@ -45,7 +53,7 @@ def current_version():
     try:
         with open(CURRENT) as f:
             v = f.read().strip()
-        if v and os.path.isfile(os.path.join(HOME, v, "startax.qml")):
+        if v and os.path.isfile(os.path.join(HOME, v, MAIN)):
             return v
     except OSError:
         pass
@@ -65,7 +73,7 @@ def check():
             tag = rel.get("tag_name", "").lstrip("v")
             asset = None
             for a in rel.get("assets", []):
-                if a.get("name") == "startax-shell-" + tag + ".tar.gz":
+                if a.get("name") == ASSET + tag + ".tar.gz":
                     asset = a
             state["latest"] = tag
             state["notes"] = (rel.get("body") or "")[:600]
@@ -119,8 +127,8 @@ def install():
                     if name.startswith("..") or os.path.isabs(name) or not (m.isfile() or m.isdir()):
                         return {"ok": False, "error": "Podejrzana paczka: " + m.name}
                 t.extractall(work)
-            if not os.path.isfile(os.path.join(work, "startax.qml")):
-                return {"ok": False, "error": "W paczce brak startax.qml"}
+            if not os.path.isfile(os.path.join(work, MAIN)):
+                return {"ok": False, "error": "W paczce brak " + MAIN}
             shutil.rmtree(dest, ignore_errors=True)
             os.rename(work, dest)
             with open(CURRENT + ".tmp", "w") as f:
@@ -131,6 +139,9 @@ def install():
                 p = os.path.join(HOME, d)
                 if os.path.isdir(p) and d != ver:
                     shutil.rmtree(p, ignore_errors=True)
+            apply_system(dest)
+            if self_update(dest):
+                restart_later()
             return {"ok": True, "version": ver}
         except Exception as e:
             return {"ok": False, "error": "Blad: " + str(e)[:150]}
@@ -140,6 +151,52 @@ def install():
                 os.remove(tmp)
             except OSError:
                 pass
+
+
+# ---------- aktualizacje przez GitHub poza samym pulpitem ----------
+def self_update(src_dir):
+    """Paczka pulpitu niesie tez ten program: podmienia sie, jesli przyszla inna (dziala) wersja."""
+    p = os.path.join(src_dir, "startax-update.py")
+    try:
+        with open(p, "rb") as f:
+            new = f.read()
+        with open(ME, "rb") as f:
+            if f.read() == new:
+                return False
+        compile(new, p, "exec")
+    except (OSError, SyntaxError, ValueError):
+        return False
+    with open(ME + ".nowy", "wb") as f:
+        f.write(new)
+    os.rename(ME + ".nowy", ME)
+    return True
+
+
+def restart_later():
+    def go():
+        time.sleep(1.5)
+        os.execv(sys.executable, [sys.executable, ME])
+    threading.Thread(target=go, daemon=True).start()
+
+
+def apply_system(src_dir):
+    """Zmiany w unity8 (pasek, ekran startowy) przez dev overlay w domu - wchodza po ponownym uruchomieniu."""
+    uni = os.path.join(BASE, "dev", "unity8")
+    patch = os.path.join(src_dir, "patch-unity8-v3.py")
+    if not (os.path.isfile(os.path.join(uni, "Shell.qml")) and os.path.isfile(patch)):
+        return
+    share = "/usr/share/startax" if os.path.isdir("/usr/share/startax") else "/usr/share/sartax"
+    for d in (os.path.join(BASE, "dev", "sartax"), os.path.join(BASE, "dev", "startax")):
+        if os.path.isdir(d) and os.path.isfile(os.path.join(src_dir, "tapeta.png")):
+            try:
+                shutil.copyfile(os.path.join(src_dir, "tapeta.png"), os.path.join(d, "tapeta.png"))
+            except OSError:
+                pass
+    try:
+        subprocess.call([sys.executable, patch, uni, share], timeout=60,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
 
 
 def safe_extract(tmp, work):
@@ -321,5 +378,10 @@ def loop():
 
 
 if __name__ == "__main__":
+    cur = os.path.join(HOME, current_version())
+    if os.path.isdir(cur):
+        apply_system(cur)
+        if self_update(cur):
+            os.execv(sys.executable, [sys.executable, ME])
     threading.Thread(target=loop, daemon=True).start()
     HTTPServer(("127.0.0.1", PORT), H).serve_forever()

@@ -69,7 +69,7 @@ Rectangle {
         xhr("POST", "http://127.0.0.1:8765/app/install/" + g.id, true, function(st, d) {
             busyId = ""
             if (st === 0) msg = "Program aktualizacji nie odpowiada"
-            else if (st === 404 || (d && d.error === "?")) msg = "Sklep potrzebuje nowszego programu aktualizacji - podlacz tablet do komputera"
+            else if (st === 404 || (d && d.error === "?")) msg = "Uruchom tablet ponownie - wtedy wejdzie nowy program aktualizacji i sklep zadziala"
             else msg = d && d.ok ? "Zainstalowano " + g.title : (d && d.error ? d.error : "Blad " + st)
             msgAnim.restart(); refreshInstalled()
         })
