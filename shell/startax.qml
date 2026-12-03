@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.0"
+    readonly property string version: "0.5.1"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -158,6 +158,7 @@ Rectangle {
     property string memInfo: "?"
     property string kernel: "?"
     property string uptimeStr: "?"
+    property string ipAddr: "?"
     property var apps: []
     property var games: []
     property string gamesErr: ""
@@ -203,6 +204,11 @@ Rectangle {
             if (tot && av) memInfo = ((tot[1] - av[1]) / 1048576).toFixed(1) + " / " + (tot[1] / 1048576).toFixed(1) + " GB"
         })
         readFile("/proc/sys/kernel/osrelease", function(t) { kernel = t.trim() })
+        readFile("/proc/net/fib_trie", function(t) {   // adresy IP: linie przed "/32 host LOCAL"
+            var re = /\|--\s+([0-9.]+)\s*\n\s*\/32 host LOCAL/g, m, out = []
+            while ((m = re.exec(t))) if (m[1].indexOf("127.") !== 0 && out.indexOf(m[1]) < 0) out.push(m[1])
+            ipAddr = out.length ? out.join(", ") : "brak"
+        })
         readFile("/proc/uptime", function(t) {
             var s = Math.floor(parseFloat(t)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60)
             uptimeStr = (h ? h + " h " : "") + m + " min"
@@ -344,6 +350,7 @@ Rectangle {
             r.push({ title: "Bateria", sub: battPct + "% · " + battStatus + (battTemp ? " · " + battTemp : ""), icon: icons + "status/scalable/battery-full-symbolic.svg", kind: "none" })
             r.push({ title: "Pamiec RAM", sub: memInfo, icon: icons + "actions/scalable/info.svg", kind: "none" })
             r.push({ title: "Jadro", sub: kernel, icon: icons + "actions/scalable/info.svg", kind: "none" })
+            r.push({ title: "Adres IP", sub: ipAddr, icon: icons + "devices/scalable/network-wifi-symbolic.svg", kind: "none" })
             r.push({ title: "Czas pracy", sub: uptimeStr, icon: icons + "actions/scalable/clock.svg", kind: "none" })
             r.push({ title: "Startax OS", sub: "wersja " + version + " · baza Ubuntu Touch (Halium 9)", icon: icons + "actions/scalable/info.svg", kind: "none" })
         }
