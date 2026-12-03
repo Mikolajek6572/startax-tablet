@@ -1,0 +1,144 @@
+import QtQuick 2.9
+import QtQuick.LocalStorage 2.0
+import Ubuntu.Components 1.3
+import Ubuntu.Gestures 0.1
+
+// SartaX OS - warstwa nad aplikacjami: sposoby wyjscia do pulpitu SartaX.
+// Ustawienia czyta z tej samej bazy co pulpit (Ustawienia > Wyjscie z aplikacji).
+Item {
+    id: ov
+    anchors.fill: parent
+
+    // od powloki (Shell.qml)
+    property bool appOpen: false
+    property real edgeSize: 24
+    property var goHome: null
+
+    // ustawienia
+    property bool exitLeft: true
+    property bool exitBottom: true
+    property bool exitButton: false
+    readonly property color accent: "#7ff5c8"
+    readonly property color red: "#ff5a5a"
+
+    function loadPrefs() {
+        var db = LocalStorage.openDatabaseSync("SartaXPodglad", "1.0", "SartaX", 10000)
+        db.transaction(function(tx) {
+            tx.executeSql("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)")
+            function get(k, d) {
+                var q = tx.executeSql("SELECT v FROM kv WHERE k = ?", [k])
+                return q.rows.length ? q.rows.item(0).v : d
+            }
+            exitLeft = get("exitLeft", "1") === "1"
+            exitBottom = get("exitBottom", "1") === "1"
+            exitButton = get("exitButton", "0") === "1"
+            btn.x = parseFloat(get("btnX", "-1")); btn.y = parseFloat(get("btnY", "-1"))
+        })
+        if (btn.x < 0 || btn.x > width - btn.width) btn.x = width - btn.width - 24
+        if (btn.y < 0 || btn.y > height - btn.height) btn.y = height * 0.6
+    }
+    function saveBtn() {
+        var db = LocalStorage.openDatabaseSync("SartaXPodglad", "1.0", "SartaX", 10000)
+        db.transaction(function(tx) {
+            tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", ["btnX", String(btn.x)])
+            tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", ["btnY", String(btn.y)])
+        })
+    }
+    onAppOpenChanged: if (appOpen) loadPrefs()
+    Component.onCompleted: loadPrefs()
+
+    function home() {
+        flash.restart()
+        if (goHome) goHome()
+    }
+
+    // ---------- gest od lewej krawedzi ----------
+    SwipeArea {
+        id: leftEdge
+        enabled: ov.appOpen && ov.exitLeft
+        direction: Direction.Rightwards
+        anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+        width: Math.max(ov.edgeSize, 28)
+        onDraggingChanged: if (!dragging && distance > ov.width * 0.12) ov.home()
+    }
+    // podglad gestu: mietowa poswiata, ktora rosnie z palcem
+    Rectangle {
+        visible: leftEdge.dragging
+        x: -width / 2; anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(leftEdge.distance * 1.4, ov.width * 0.5); height: width
+        radius: width / 2
+        color: ov.accent
+        opacity: Math.min(leftEdge.distance / (ov.width * 0.12), 1) * 0.35
+    }
+    Text {
+        visible: leftEdge.dragging && leftEdge.distance > ov.width * 0.12
+        x: 30; anchors.verticalCenter: parent.verticalCenter
+        text: "SartaX"; color: "#03140c"; font.bold: true; font.pixelSize: 40
+    }
+
+    // ---------- gest od dolu ----------
+    SwipeArea {
+        id: bottomEdge
+        enabled: ov.appOpen && ov.exitBottom
+        direction: Direction.Upwards
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+        height: Math.max(ov.edgeSize, 28)
+        onDraggingChanged: if (!dragging && distance > ov.height * 0.10) ov.home()
+    }
+    Rectangle {   // pasek, ktory podnosi sie z palcem
+        visible: ov.appOpen && ov.exitBottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - 18 - Math.min(bottomEdge.dragging ? bottomEdge.distance : 0, ov.height * 0.25)
+        width: bottomEdge.dragging ? 260 : 160; height: 10; radius: 5
+        color: bottomEdge.dragging && bottomEdge.distance > ov.height * 0.10 ? ov.accent : "#88ffffff"
+        Behavior on width { NumberAnimation { duration: 150 } }
+    }
+
+    // ---------- plywajacy przycisk SartaX ----------
+    Item {
+        id: btn
+        width: 110; height: 110
+        visible: ov.appOpen && ov.exitButton
+        opacity: bma.drag.active ? 1 : 0.8
+        Rectangle {
+            anchors.fill: parent; radius: width / 2
+            color: "#e006231a"; border.color: ov.accent; border.width: 4
+            scale: bma.pressed ? 0.88 : 1
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
+            Rectangle { anchors.centerIn: parent; width: parent.width * 0.6; height: 10; radius: 5; color: ov.accent }
+            Rectangle { anchors.centerIn: parent; width: 10; height: parent.height * 0.6; radius: 5; color: "#2bb673" }
+            Rectangle { anchors.centerIn: parent; width: 22; height: 22; radius: 11; color: ov.red }
+        }
+        MouseArea {
+            id: bma
+            anchors.fill: parent
+            drag.target: btn
+            drag.minimumX: 0; drag.maximumX: ov.width - btn.width
+            drag.minimumY: 0; drag.maximumY: ov.height - btn.height
+            property bool moved: false
+            onPressed: moved = false
+            onPositionChanged: moved = true
+            onReleased: {
+                if (moved) {   // przyklej do blizszej krawedzi
+                    btn.x = btn.x + btn.width / 2 < ov.width / 2 ? 16 : ov.width - btn.width - 16
+                    ov.saveBtn()
+                } else ov.home()
+            }
+        }
+        Behavior on x { enabled: !bma.drag.active; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    }
+
+    // blysk przy powrocie do pulpitu
+    Rectangle {
+        id: flashRect
+        anchors.fill: parent
+        color: ov.accent
+        opacity: 0
+        SequentialAnimation on opacity {
+            id: flash
+            running: false
+            NumberAnimation { to: 0.18; duration: 90 }
+            NumberAnimation { to: 0; duration: 260 }
+        }
+    }
+}

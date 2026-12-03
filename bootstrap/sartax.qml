@@ -7,6 +7,7 @@ Item {
     id: boot
     property bool embedded: false
     property var startApp: null
+    property bool shown: true      // false = pulpit zasloniety przez apke (usypiamy animacje)
     readonly property string builtinUrl: Qt.resolvedUrl("builtin.qml")
     property string version: ""
 
@@ -40,6 +41,7 @@ Item {
         onLoaded: {
             item.embedded = Qt.binding(function() { return boot.embedded })
             item.startApp = Qt.binding(function() { return boot.startApp })
+            if (item.hasOwnProperty("shown")) item.shown = Qt.binding(function() { return boot.shown })
             if (item.hasOwnProperty("shellReload")) item.shellReload = boot.load
         }
     }

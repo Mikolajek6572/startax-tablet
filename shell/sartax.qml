@@ -12,7 +12,28 @@ Rectangle {
     property bool embedded: false        // true = wbudowany w powloke (pulpit)
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
-    readonly property string version: "0.2.1"
+    property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
+    readonly property string version: "0.3.0"
+
+    // ---------- animacje ----------
+    property bool fx: true                // Ustawienia > Animacje
+    function dur(ms) { return fx ? ms : 0 }
+    property bool listIntro: false        // wjazd listy po zmianie kategorii
+    Timer { id: introOff; interval: 600; onTriggered: root.listIntro = false }
+    onShownChanged: if (shown) { refreshSystem(); updRefresh(); clock.now = new Date() }
+
+    // ---------- wyjscie z aplikacji (czyta je warstwa overlay.qml) ----------
+    property bool exitLeft: true
+    property bool exitBottom: true
+    property bool exitButton: false
+    function toggleExit(k) {
+        var v = { exitLeft: exitLeft, exitBottom: exitBottom, exitButton: exitButton }
+        v[k] = !v[k]
+        if (!v.exitLeft && !v.exitBottom && !v.exitButton) { toast("Zostaw chociaz jeden sposob wyjscia"); return }
+        root[k] = v[k]; save(k, v[k] ? "1" : "0")
+        toast(v[k] ? "Wlaczone" : "Wylaczone")
+    }
+    function toast(t) { toastText.text = t; toastAnim.restart() }
 
     // ---------- aktualizacje (program ~/sartax/updater na 127.0.0.1:8765) ----------
     property var upd: null
@@ -49,7 +70,7 @@ Rectangle {
         }
     }
     Timer { id: reloadTimer; interval: 1200; onTriggered: shellReload() }
-    Timer { interval: 60000; running: true; repeat: true; triggeredOnStart: true; onTriggered: updRefresh() }
+    Timer { interval: 60000; running: root.shown; repeat: true; triggeredOnStart: true; onTriggered: updRefresh() }
     function updSub() {
         if (updMsg) return updMsg
         if (!upd) return "Program aktualizacji nie odpowiada"
@@ -143,7 +164,7 @@ Rectangle {
             var s = Math.floor(parseFloat(t)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60)
             uptimeStr = (h ? h + " h " : "") + m + " min"
         })
-        tick++
+        // bez tick++: listy odswieza zmiana samych wartosci (mniej przebudowan)
     }
 
     // ---------- aplikacje z plikow .desktop ----------
@@ -263,6 +284,10 @@ Rectangle {
             r.push({ title: "Aktualizacje", sub: updSub(), icon: icons + "actions/scalable/reload.svg", kind: "update", red: !!(upd && upd.available) })
             r.push({ title: "Uklad menu", sub: layoutMode === 0 ? "Krzyzowe" : "Kafelki", icon: icons + "actions/scalable/view-grid-symbolic.svg", kind: "layout" })
             r.push({ title: "Kolor", sub: accents[accentIdx].name, icon: icons + "actions/scalable/edit.svg", kind: "accent" })
+            r.push({ title: "Animacje", sub: fx ? "Pelne" : "Wylaczone (szybciej, mniej baterii)", icon: icons + "actions/scalable/media-playback-start.svg", kind: "fx" })
+            r.push({ title: "Wyjscie: gest od lewej", sub: exitLeft ? "Wlaczone · przesun palcem od lewej krawedzi" : "Wylaczone", icon: icons + "actions/scalable/go-next.svg", kind: "exitLeft" })
+            r.push({ title: "Wyjscie: gest od dolu", sub: exitBottom ? "Wlaczone · przesun palcem z dolu do gory" : "Wylaczone", icon: icons + "actions/scalable/go-up.svg", kind: "exitBottom" })
+            r.push({ title: "Wyjscie: przycisk SartaX", sub: exitButton ? "Wlaczony · plywajacy krzyzyk, mozna go przesuwac" : "Wylaczony", icon: icons + "actions/scalable/add.svg", kind: "exitButton" })
             r.push({ title: "Ekran i jasnosc", sub: "Ustawienia Ubuntu", icon: icons + "status/scalable/display-brightness-symbolic.svg", kind: "url", arg: "settings:///system/brightness" })
             r.push({ title: "Dzwiek", sub: "Ustawienia Ubuntu", icon: icons + "devices/scalable/audio-speakers-symbolic.svg", kind: "url", arg: "settings:///system/sound" })
             r.push({ title: "Wszystkie ustawienia", sub: "", icon: icons + "actions/scalable/settings.svg", kind: "url", arg: "settings:///" })
@@ -275,9 +300,10 @@ Rectangle {
         }
         return r
     }
-    function activate(it) {
+    function activate(it, px, py) {
         if (!it) return
         if (it.kind === "url") {
+            if (px !== undefined) launchFx.play(px, py)
             if (startApp) {
                 if (it.appId) startApp(it.appId, null)
                 else startApp("ubuntu-system-settings", [it.arg])
@@ -289,26 +315,47 @@ Rectangle {
         else if (it.kind === "login") started = false
         else if (it.kind === "games") { gamesErr = ""; loadGames() }
         else if (it.kind === "update") updAction()
-        tick++
+        else if (it.kind === "fx") { fx = !fx; save("fx", fx ? "1" : "0") }
+        else if (/^exit/.test(it.kind)) toggleExit(it.kind)
+        if (it.kind !== "url") tick++
     }
     function setCat(c) {
-        cat = Math.max(0, Math.min(cats.length - 1, c))
+        c = Math.max(0, Math.min(cats.length - 1, c))
+        if (c === cat) return
+        if (fx) { listIntro = true; introOff.restart() }
+        cat = c
     }
     function setIdx(i) {
         var n = itemsFor(cat).length
         var a = curIdx.slice(); a[cat] = Math.max(0, Math.min(n - 1, i)); curIdx = a
     }
 
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: clock.now = new Date() }
-    Timer { interval: 15000; running: true; repeat: true; onTriggered: refreshSystem() }
+    // zegar tylko gdy go widac (w powloce zegar jest w pasku Ubuntu, a z logowania korzysta ekran startowy)
+    Timer { interval: 1000; running: root.shown && (!embedded || !started); repeat: true; onTriggered: clock.now = new Date() }
+    Timer { interval: 15000; running: root.shown; repeat: true; onTriggered: refreshSystem() }
 
     Component.onCompleted: {
         layoutMode = parseInt(load("layout", "0"))
         accentIdx = parseInt(load("accent", "0"))
+        fx = load("fx", "1") === "1"
+        exitLeft = load("exitLeft", "1") === "1"
+        exitBottom = load("exitBottom", "1") === "1"
+        exitButton = load("exitButton", "0") === "1"
         token = load("token", "")
         refreshSystem(); loadGames(); checkMe()
+        intro.start()
     }
 
+    // wejscie pulpitu: delikatne pojawienie sie i przyblizenie
+    ParallelAnimation {
+        id: intro
+        NumberAnimation { target: content; property: "opacity"; from: 0; to: 1; duration: dur(520); easing.type: Easing.OutCubic }
+        NumberAnimation { target: content; property: "scale"; from: 1.06; to: 1; duration: dur(620); easing.type: Easing.OutCubic }
+    }
+
+    Item {   // cala zawartosc (do animacji wejscia)
+    id: content
+    anchors.fill: parent
     // ================= TLO =================
     Rectangle {
         anchors.fill: parent
@@ -330,6 +377,7 @@ Rectangle {
             rotation: -8 + index * 6
             SequentialAnimation on rotation {
                 loops: Animation.Infinite
+                running: root.shown && root.fx
                 NumberAnimation { to: -2 + index * 7; duration: 9000 + index * 2500; easing.type: Easing.InOutSine }
                 NumberAnimation { to: -8 + index * 6; duration: 9000 + index * 2500; easing.type: Easing.InOutSine }
             }
@@ -370,7 +418,11 @@ Rectangle {
     Item {
         id: loginScreen
         anchors.fill: parent
-        visible: !started
+        opacity: started ? 0 : 1
+        scale: started ? 0.92 : 1
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: dur(380); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: dur(420); easing.type: Easing.OutCubic } }
         z: 5
         Column {
             anchors.centerIn: parent
@@ -451,7 +503,11 @@ Rectangle {
     Item {
         id: cross
         anchors.fill: parent
-        visible: started && layoutMode === 0
+        opacity: started && layoutMode === 0 ? 1 : 0
+        scale: started && layoutMode === 0 ? 1 : 1.08
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: dur(380); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: dur(450); easing.type: Easing.OutCubic } }
         readonly property real rowY: parent.height > parent.width ? parent.height * 0.20 : parent.height * 0.28
         readonly property real catW: 260 * u
         readonly property real itemH: 150 * u
@@ -464,7 +520,7 @@ Rectangle {
             id: catRow
             x: root.width / 2 - cross.catW / 2 - cat * cross.catW + cross.dragX
             y: cross.rowY
-            Behavior on x { enabled: cross.dragX === 0; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: cross.dragX === 0; NumberAnimation { duration: dur(420); easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
             Repeater {
                 model: cats
                 Item {
@@ -478,11 +534,23 @@ Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: sel ? 0 : 20 * u
                         visible: false
+                        Behavior on width { NumberAnimation { duration: dur(360); easing.type: Easing.OutBack } }
+                        Behavior on y { NumberAnimation { duration: dur(360); easing.type: Easing.OutBack } }
                     }
                     ColorOverlay {
                         anchors.fill: ci; source: ci
+                        cached: true
                         color: sel ? root.accent : root.cDim
                         opacity: sel ? 1 : 0.55
+                        Behavior on opacity { NumberAnimation { duration: dur(250) } }
+                    }
+                    Rectangle {   // poswiata pod wybrana kategoria
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 205 * u; height: 6 * u; radius: 3 * u
+                        width: sel ? 90 * u : 0
+                        color: root.accent; opacity: sel ? 1 : 0
+                        Behavior on width { NumberAnimation { duration: dur(380); easing.type: Easing.OutBack } }
+                        Behavior on opacity { NumberAnimation { duration: dur(250) } }
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -509,35 +577,55 @@ Rectangle {
                     property int rel: index - curIdx[cat]
                     property bool sel: rel === 0
                     property bool suru: (modelData.icon || "").indexOf("suru") >= 0
+                    id: row
                     width: listArea.width; height: cross.itemH
                     y: rel * cross.itemH + (rel > 0 ? 40 * u : 0) + cross.dragY
                     visible: rel >= -2 && y < listArea.height
-                    opacity: rel < 0 ? 0.25 : (sel ? 1 : 0.75)
-                    Behavior on y { enabled: cross.dragY === 0; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    opacity: (rel < 0 ? 0.25 : (sel ? 1 : 0.75)) * introK
+                    property real introK: 1
+                    transform: Translate { x: (1 - row.introK) * 160 * u }
+                    Behavior on y { enabled: cross.dragY === 0; NumberAnimation { duration: dur(260); easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
+                    Component.onCompleted: if (root.listIntro && rel >= 0 && rel < 8) { introK = 0; introA.start() }
+                    SequentialAnimation {
+                        id: introA
+                        PauseAnimation { duration: Math.max(0, row.rel) * 45 }
+                        NumberAnimation { target: row; property: "introK"; to: 1; duration: 380; easing.type: Easing.OutCubic }
+                    }
                     Rectangle {
+                        id: hl
                         anchors.fill: parent; anchors.rightMargin: 40 * u
                         radius: 24 * u
                         color: sel ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
                         border.color: sel ? root.accent : "transparent"; border.width: 2 * u
+                        Behavior on color { ColorAnimation { duration: dur(200) } }
+                        // oddech zaznaczenia (tylko gdy pulpit widac)
+                        SequentialAnimation on border.width {
+                            running: row.sel && root.shown && root.fx
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 4 * u; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 2 * u; duration: 900; easing.type: Easing.InOutSine }
+                        }
                     }
                     Image {
                         id: ii
                         x: 24 * u; anchors.verticalCenter: parent.verticalCenter
                         width: 96 * u; height: 96 * u
                         sourceSize: Qt.size(128, 128)
+                        asynchronous: true
                         fillMode: Image.PreserveAspectFit
                         source: modelData.icon || ""
                         visible: !parent.suru
                     }
                     ColorOverlay {
                         anchors.fill: ii; source: ii
+                        cached: true
                         visible: parent.suru
                         color: modelData.red ? root.cRed : (parent.sel ? root.accent : root.cDim)
                     }
                     Column {
                         x: 150 * u; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x - 60 * u
-                        Text { text: modelData.title; color: modelData.red ? root.cRed : root.cText; font.pixelSize: (parent.parent.sel ? 44 : 38) * u; font.family: root.fontName; elide: Text.ElideRight; width: parent.width }
+                        Text { text: modelData.title; color: modelData.red ? root.cRed : root.cText; font.pixelSize: (row.sel ? 44 : 38) * u; font.family: root.fontName; elide: Text.ElideRight; width: parent.width }
                         Text { text: modelData.sub || ""; visible: text !== ""; color: root.cDim; font.pixelSize: 30 * u; font.family: root.fontName; elide: Text.ElideRight; width: parent.width }
                     }
                 }
@@ -573,7 +661,7 @@ Rectangle {
                     var ly = gy - listArea.y
                     if (ly >= 0) {
                         var rel = ly < cross.itemH ? 0 : Math.floor((ly - 40 * u) / cross.itemH)
-                        if (rel === 0) activate(cross.items[curIdx[cat]])
+                        if (rel === 0) activate(cross.items[curIdx[cat]], listArea.x + 72 * u, listArea.y + cross.itemH / 2)
                         else if (curIdx[cat] + rel < cross.items.length) setIdx(curIdx[cat] + rel)
                     } else if (gy > cross.rowY + 240 * u) {
                         setIdx(curIdx[cat] - 1)
@@ -588,7 +676,11 @@ Rectangle {
         id: tiles
         anchors.fill: parent
         anchors.topMargin: topBar.height
-        visible: started && layoutMode === 1
+        opacity: started && layoutMode === 1 ? 1 : 0
+        scale: started && layoutMode === 1 ? 1 : 1.08
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: dur(380); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: dur(450); easing.type: Easing.OutCubic } }
         ListView {
             id: tabs
             width: parent.width; height: 120 * u
@@ -602,6 +694,7 @@ Rectangle {
                     anchors.centerIn: parent
                     height: 90 * u; width: parent.width; radius: 45 * u
                     color: index === cat ? root.accent : "#0f3326"
+                    Behavior on color { ColorAnimation { duration: dur(220) } }
                 }
                 Text { id: tl; anchors.centerIn: parent; text: modelData.name; font.pixelSize: 34 * u; font.family: root.fontName; color: index === cat ? "#03140c" : root.cText; font.bold: index === cat }
                 MouseArea { anchors.fill: parent; onClicked: setCat(index) }
@@ -616,8 +709,21 @@ Rectangle {
             cellHeight: cellWidth * 1.05
             clip: true
             model: itemsFor(cat)
+            populate: Transition {
+                enabled: root.fx
+                SequentialAnimation {
+                    PauseAnimation { duration: Math.max(0, Math.min(ViewTransition.index, 12)) * 30 }
+                    ParallelAnimation {
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 300 }
+                        NumberAnimation { property: "scale"; from: 0.7; to: 1; duration: 380; easing.type: Easing.OutBack }
+                    }
+                }
+            }
             delegate: Item {
+                id: tile
                 width: grid.cellWidth; height: grid.cellHeight
+                scale: tma.pressed ? 0.93 : 1
+                Behavior on scale { NumberAnimation { duration: dur(160); easing.type: Easing.OutBack } }
                 property bool suru: (modelData.icon || "").indexOf("suru") >= 0
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 14 * u; radius: 30 * u
@@ -627,11 +733,11 @@ Rectangle {
                         id: ti
                         anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.14
                         width: parent.width * 0.42; height: width
-                        sourceSize: Qt.size(160, 160); fillMode: Image.PreserveAspectFit
+                        sourceSize: Qt.size(160, 160); fillMode: Image.PreserveAspectFit; asynchronous: true
                         source: modelData.icon || ""
                         visible: !parent.parent.suru
                     }
-                    ColorOverlay { anchors.fill: ti; source: ti; visible: parent.parent.suru; color: modelData.red ? root.cRed : root.accent }
+                    ColorOverlay { anchors.fill: ti; source: ti; cached: true; visible: parent.parent.suru; color: modelData.red ? root.cRed : root.accent }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: parent.height * 0.66; width: parent.width - 30 * u
@@ -645,7 +751,7 @@ Rectangle {
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData.sub || ""; color: root.cDim; font.pixelSize: 24 * u; font.family: root.fontName; elide: Text.ElideRight
                     }
-                    MouseArea { id: tma; anchors.fill: parent; onClicked: activate(modelData) }
+                    MouseArea { id: tma; anchors.fill: parent; onClicked: { var p = tile.mapToItem(root, tile.width / 2, tile.height / 2); activate(modelData, p.x, p.y) } }
                 }
             }
         }
@@ -663,5 +769,46 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         text: "◀ ▶ przesun kategorie   ·   ▲ ▼ przesun liste   ·   stuknij, zeby otworzyc"
         color: root.cDim; opacity: 0.6; font.pixelSize: 26 * u; font.family: root.fontName
+    }
+    }   // content
+
+    // wybuch przy otwieraniu apki: kolo w kolorze akcentu rosnie z miejsca stukniecia
+    Rectangle {
+        id: launchFx
+        property real cx: 0
+        property real cy: 0
+        function play(x, y) { if (!root.fx) return; cx = x; cy = y; launchAnim.restart() }
+        width: 40 * u; height: width; radius: width / 2
+        x: cx - width / 2; y: cy - height / 2
+        color: root.accent; opacity: 0; visible: opacity > 0
+        ParallelAnimation {
+            id: launchAnim
+            NumberAnimation { target: launchFx; property: "width"; from: 40 * u; to: Math.max(root.width, root.height) * 2.4; duration: 420; easing.type: Easing.InCubic }
+            SequentialAnimation {
+                NumberAnimation { target: launchFx; property: "opacity"; from: 0; to: 0.45; duration: 120 }
+                PauseAnimation { duration: 180 }
+                NumberAnimation { target: launchFx; property: "opacity"; to: 0; duration: 260 }
+            }
+        }
+    }
+
+    // komunikat na dole
+    Rectangle {
+        id: toastBox
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - 260 * u
+        width: toastText.width + 80 * u; height: 90 * u; radius: 45 * u
+        color: "#0f3326"; border.color: root.accent; border.width: 2 * u
+        opacity: 0; visible: opacity > 0
+        Text { id: toastText; anchors.centerIn: parent; color: root.cText; font.pixelSize: 34 * u; font.family: root.fontName }
+        SequentialAnimation {
+            id: toastAnim
+            ParallelAnimation {
+                NumberAnimation { target: toastBox; property: "opacity"; from: 0; to: 1; duration: dur(160) }
+                NumberAnimation { target: toastBox; property: "scale"; from: 0.85; to: 1; duration: dur(260); easing.type: Easing.OutBack }
+            }
+            PauseAnimation { duration: 1600 }
+            NumberAnimation { target: toastBox; property: "opacity"; to: 0; duration: dur(300) }
+        }
     }
 }
