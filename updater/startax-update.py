@@ -279,8 +279,11 @@ def app_install(gid):
             safe_extract(tmp, work)
             with open(os.path.join(work, "startax-app.json")) as f:
                 man = json.load(f)
-            main = os.path.normpath(man.get("main") or "main.qml")
-            if main.startswith("..") or not main.endswith(".qml") or not os.path.isfile(os.path.join(work, main)):
+            # apka QML ("main": plik .qml, przez qmlscene) albo gra/apka HTML ("web": plik .html, przez webapp-container)
+            web = man.get("web")
+            main = os.path.normpath(web or man.get("main") or "main.qml")
+            ok_ext = main.endswith(".html") if web else main.endswith(".qml")
+            if main.startswith("..") or os.path.isabs(main) or not ok_ext or not os.path.isfile(os.path.join(work, main)):
                 return {"ok": False, "error": "W paczce brak pliku startowego"}
             with open(os.path.join(work, ".wersja"), "w") as f:
                 f.write(rel.get("tag_name", "").lstrip("v"))
@@ -289,9 +292,14 @@ def app_install(gid):
             icon = os.path.join(dest, os.path.normpath(man.get("icon") or "icon.png"))
             name = re.sub(r"[\r\n]", " ", str(man.get("name") or g.get("title") or gid))[:60]
             os.makedirs(DESKTOP, exist_ok=True)
+            if web:
+                exe = ("webapp-container --app-id=startax-app-" + gid + " --store-session-cookies file://"
+                       + os.path.join(dest, main))
+            else:
+                exe = "qmlscene " + os.path.join(dest, main)
             with open(os.path.join(DESKTOP, "startax-app-" + gid + ".desktop"), "w") as f:
                 f.write("[Desktop Entry]\nVersion=1.0\nType=Application\nTerminal=false\n"
-                        "Name=" + name + "\nExec=qmlscene " + os.path.join(dest, main) + "\n"
+                        "Name=" + name + "\nExec=" + exe + "\n"
                         "Icon=" + icon + "\nPath=" + dest + "\nX-Ubuntu-Touch=true\n"
                         "X-Ubuntu-Single-Instance=true\nX-Startax-App=" + gid + "\n")
             return {"ok": True, "id": gid, "version": rel.get("tag_name", "").lstrip("v")}
