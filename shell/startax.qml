@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.3"
+    readonly property string version: "0.5.4"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -261,7 +261,7 @@ Rectangle {
         if (p.length === 3) { url = "appid://" + p[0] + "/" + p[1] + "/current-user-version"; shortId = p[0] + "_" + p[1] }
         else { url = "application:///" + path.split("/").pop(); shortId = path.split("/").pop().replace(/\.desktop$/, "") }
         var low = (appId || path).toLowerCase()
-        var media = /camera|gallery|music|mediaplayer|sartax-dzwiek/.test(low)
+        var media = /camera|gallery|music|mediaplayer|youtube|sartax-dzwiek/.test(low)
         appBuf[path] = { title: name, sub: media ? "Multimedia" : "Aplikacja", icon: icon ? "file://" + icon : "",
                          kind: "url", arg: url, appId: shortId, media: media }
         apps = Object.keys(appBuf).filter(function(k) { return appBuf[k] }).map(function(k) { return appBuf[k] })
