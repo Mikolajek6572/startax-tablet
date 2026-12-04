@@ -19,7 +19,10 @@ Rectangle {
     function dur(ms) { return fx ? ms : 0 }
 
     readonly property var log: [
-        { v: "0.5.5", d: "grudzien 2026", items: [
+        { v: "0.5.6", d: "grudzien 2026", items: [
+            "Sklep: przycisk Aktualizuj, gdy apka ma nowa wersje (i Aktualizuj wszystko)",
+            "Znaczek Aktualizacja na kafelkach apek i na folderze Aplikacje" ] },
+        { v: "0.5.5", d: "", items: [
             "Powitanie po kazdym zalogowaniu kontem Jajferkag i wycieczka po systemie",
             "Ten ekran: Co dodalismy",
             "Naprawione wychodzenie z apek gestem od lewej i od dolu",

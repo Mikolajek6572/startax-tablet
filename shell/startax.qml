@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.5"
+    readonly property string version: "0.5.6"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje

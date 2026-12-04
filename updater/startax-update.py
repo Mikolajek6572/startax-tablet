@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socketserver
 import subprocess
 import sys
 import tarfile
@@ -237,6 +238,54 @@ def app_list():
     return {"apps": out}
 
 
+upd_cache = {"t": 0, "data": None}
+upd_lock = threading.Lock()
+
+
+def app_updates(force=False):
+    # najnowsze wersje zainstalowanych apek: katalog Jajferkag -> repo -> najnowsze wydanie na GitHubie
+    # (jedno zapytanie na repo, wynik trzymany 30 min - GitHub bez logowania daje 60 zapytan na godzine)
+    with upd_lock:
+        if not force and upd_cache["data"] is not None and time.time() - upd_cache["t"] < 1800:
+            return upd_cache["data"]
+        installed = app_list()["apps"]
+        latest = {}
+        if installed:
+            try:
+                with http_get(JJ_API + "/games", "application/json") as r:
+                    games = dict((g.get("id"), g) for g in json.loads(r.read().decode("utf-8")).get("games", []))
+            except Exception:
+                return {"latest": {}, "error": "Brak internetu"}
+            rels = {}
+            for a in installed:
+                g = games.get(a["id"])
+                if not g:
+                    continue
+                try:
+                    pattern = json.loads(g.get("platform_assets") or "{}").get("startax")
+                except ValueError:
+                    pattern = None
+                repo = g.get("github_repo") or ""
+                if not pattern or not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
+                    continue
+                if repo not in rels:
+                    try:
+                        with http_get("https://api.github.com/repos/" + repo + "/releases/latest") as r:
+                            rels[repo] = json.loads(r.read().decode("utf-8"))
+                    except Exception:
+                        rels[repo] = None
+                rel = rels[repo]
+                if not rel:
+                    continue
+                # nowa wersja liczy sie tylko, gdy w wydaniu jest paczka na tablet
+                if any(re.match(pattern, x.get("name", "")) for x in rel.get("assets", [])):
+                    latest[a["id"]] = (rel.get("tag_name") or "").lstrip("v")
+        data = {"latest": latest}
+        upd_cache["t"] = time.time()
+        upd_cache["data"] = data
+        return data
+
+
 def app_install(gid):
     if not ID_RE.match(gid or ""):
         return {"ok": False, "error": "Zla apka"}
@@ -417,6 +466,11 @@ def rollback():
     return {"ok": True, "version": BUILTIN}
 
 
+class Server(socketserver.ThreadingMixIn, HTTPServer):
+    # osobny watek na zapytanie: sprawdzanie aktualizacji apek nie blokuje pulpitu
+    daemon_threads = True
+
+
 class H(BaseHTTPRequestHandler):
     def send(self, obj, code=200):
         b = json.dumps(obj).encode("utf-8")
@@ -431,6 +485,8 @@ class H(BaseHTTPRequestHandler):
             self.send(status())
         elif self.path == "/apps":
             self.send(app_list())
+        elif self.path in ("/apps/updates", "/apps/updates?force=1"):
+            self.send(app_updates(self.path.endswith("force=1")))
         else:
             self.send({"error": "?"}, 404)
 
@@ -477,4 +533,4 @@ if __name__ == "__main__":
             os.execv(sys.executable, [sys.executable, ME])
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=daemons_loop, daemon=True).start()
-    HTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    Server(("127.0.0.1", PORT), H).serve_forever()

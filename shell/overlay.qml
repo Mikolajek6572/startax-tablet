@@ -46,7 +46,7 @@ Item {
     function saveBtn() { put("btnX", String(btn.x)); put("btnY", String(btn.y)) }
     // stan warstwy dla Ustawien > Informacje (pomaga znalezc, czemu gest nie dziala)
     function report() {
-        put("ovStan", JSON.stringify({ v: "0.5.5", at: Date.now(), app: appOpen, home: !!goHome,
+        put("ovStan", JSON.stringify({ v: "0.5.6", at: Date.now(), app: appOpen, home: !!goHome,
                                        w: Math.round(width), h: Math.round(height), gest: lastGesture,
                                        lewo: exitLeft, dol: exitBottom, przycisk: exitButton }))
     }

@@ -68,6 +68,7 @@ Rectangle {
             } else err = st === 0 ? "Brak internetu" : "Serwer: blad " + st
         })
         refreshInstalled()
+        refreshUpdates(false)
     }
     function refreshInstalled() {
         xhr("GET", "http://127.0.0.1:8765/apps", false, function(st, d) {
@@ -76,15 +77,44 @@ Rectangle {
             installed = m
         })
     }
-    function install(g) {
+    // najnowsze wersje zainstalowanych apek (program aktualizacji pyta GitHuba, wynik trzyma 30 min)
+    property var latest: ({})           // id -> najnowsza wersja
+    function refreshUpdates(force) {
+        xhr("GET", "http://127.0.0.1:8765/apps/updates" + (force ? "?force=1" : ""), false, function(st, d) {
+            if (st === 200 && d && d.latest) latest = d.latest
+        })
+    }
+    function newer(a, b) {             // czy wersja a jest nowsza niz b
+        var x = String(a || "").split("."), y = String(b || "").split(".")
+        for (var i = 0; i < Math.max(x.length, y.length); i++) {
+            var p = parseInt(x[i] || "0", 10) || 0, q = parseInt(y[i] || "0", 10) || 0
+            if (p !== q) return p > q
+        }
+        return false
+    }
+    function hasUpdate(id) { return !!installed[id] && !!latest[id] && newer(latest[id], installed[id]) }
+    function updateCount() { var n = 0; for (var k in installed) if (hasUpdate(k)) n++; return n }
+    function updateAll() {
+        var list = games.filter(function(g) { return hasUpdate(g.id) })
+        var i = 0
+        function next() {
+            if (i >= list.length) { msg = "Wszystko aktualne"; msgAnim.restart(); return }
+            var g = list[i++]
+            install(g, next)
+        }
+        next()
+    }
+    function install(g, done) {
         if (busyId) return
-        busyId = g.id; msg = "Pobieram " + g.title + "..."
+        var upd = hasUpdate(g.id)
+        busyId = g.id; msg = (upd ? "Aktualizuje " : "Pobieram ") + g.title + "..."
         xhr("POST", "http://127.0.0.1:8765/app/install/" + g.id, true, function(st, d) {
             busyId = ""
             if (st === 0) msg = "Program aktualizacji nie odpowiada"
             else if (st === 404 || (d && d.error === "?")) msg = "Uruchom tablet ponownie - wtedy wejdzie nowy program aktualizacji i sklep zadziala"
-            else msg = d && d.ok ? "Zainstalowano " + g.title : (d && d.error ? d.error : "Blad " + st)
+            else msg = d && d.ok ? (upd ? "Zaktualizowano " : "Zainstalowano ") + g.title : (d && d.error ? d.error : "Blad " + st)
             msgAnim.restart(); refreshInstalled()
+            if (done && d && d.ok) done()
         })
     }
     function remove(g) {
@@ -134,6 +164,18 @@ Rectangle {
                     MouseArea { anchors.fill: parent; onClicked: s.tab = index }
                 }
             }
+        }
+        // aktualizacje wszystkich apek naraz
+        Rectangle {
+            property int n: { s.installed; s.latest; return s.updateCount() }
+            visible: n > 0
+            anchors.right: parent.right; anchors.rightMargin: 24 * u; y: tabs.y
+            height: 84 * u; width: ua.width + 60 * u; radius: 42 * u
+            color: s.busyId ? "#1d5a43" : s.cRed
+            scale: uam.pressed ? 0.95 : 1
+            Behavior on scale { NumberAnimation { duration: s.dur(120) } }
+            Text { id: ua; anchors.centerIn: parent; text: s.busyId ? "Aktualizuje..." : "Aktualizuj wszystko (" + parent.n + ")"; color: "#fff4f4"; font.pixelSize: 32 * u; font.bold: true; font.family: s.fontName }
+            MouseArea { id: uam; anchors.fill: parent; enabled: !s.busyId; onClicked: s.updateAll() }
         }
         GridView {
             id: grid
@@ -197,6 +239,15 @@ Rectangle {
                             }
                         }
                     }
+                    // znaczek: jest nowa wersja (na folderze - gdy ktoras apka w srodku ja ma)
+                    Rectangle {
+                        property bool on: { s.installed; s.latest
+                            return modelData.folder ? modelData.apps.some(function(g) { return s.hasUpdate(g.id) }) : s.hasUpdate(modelData.id) }
+                        visible: on
+                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 14 * u
+                        height: 48 * u; width: nb.width + 32 * u; radius: 24 * u; color: s.cRed
+                        Text { id: nb; anchors.centerIn: parent; text: "Aktualizacja"; color: "#fff4f4"; font.pixelSize: 24 * u; font.bold: true; font.family: s.fontName }
+                    }
                     MouseArea { id: gm; anchors.fill: parent; onClicked: modelData.folder ? s.folder = true : s.open_ = modelData }
                 }
             }
@@ -243,9 +294,20 @@ Rectangle {
                     }
                 }
                 // przyciski
-                Row {
-                    spacing: 20 * u
+                Flow {
+                    width: parent.width; spacing: 20 * u
                     visible: det.g.id ? s.onTablet(det.g) : false
+                    Rectangle {
+                        property bool upd: { s.installed; s.latest; return det.g.id ? s.hasUpdate(det.g.id) : false }
+                        visible: upd
+                        width: Math.max(420 * u, ut.width + 80 * u); height: 110 * u; radius: 55 * u
+                        color: s.busyId === det.g.id ? "#1d5a43" : s.cRed
+                        scale: um.pressed ? 0.95 : 1
+                        Behavior on scale { NumberAnimation { duration: s.dur(120) } }
+                        Text { id: ut; anchors.centerIn: parent; color: "#fff4f4"; font.pixelSize: 36 * u; font.bold: true; font.family: s.fontName
+                               text: s.busyId === det.g.id ? "Aktualizuje..." : "Aktualizuj (" + (s.installed[det.g.id] || "") + " → " + (s.latest[det.g.id] || "") + ")" }
+                        MouseArea { id: um; anchors.fill: parent; enabled: !s.busyId; onClicked: s.install(det.g) }
+                    }
                     Rectangle {
                         width: 420 * u; height: 110 * u; radius: 55 * u
                         property bool inst: !!s.installed[det.g.id]
