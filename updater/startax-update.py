@@ -37,6 +37,10 @@ ID_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 state = {"latest": None, "notes": "", "asset": None, "digest": None, "size": 0,
          "checked": 0, "error": "", "busy": False}
 lock = threading.Lock()
+# serwery apek w tle (np. MultiScrEEns): dzialaja poza apka, bo apki w tle sa usypiane.
+# Tylko z oficjalnych apek (repo MikroStudios) - plik ".demon" w folderze apki zapisuje instalacja.
+TRUSTED_OWNER = "Mikolajek6572/"
+daemons = {}
 
 
 def ver_tuple(v):
@@ -287,8 +291,14 @@ def app_install(gid):
                 return {"ok": False, "error": "W paczce brak pliku startowego"}
             with open(os.path.join(work, ".wersja"), "w") as f:
                 f.write(rel.get("tag_name", "").lstrip("v"))
+            demon = man.get("daemon")
+            if demon and repo.startswith(TRUSTED_OWNER):
+                with open(os.path.join(work, ".demon"), "w") as f:
+                    f.write(str(demon))
+            daemon_stop(gid)
             shutil.rmtree(dest, ignore_errors=True)
             os.rename(work, dest)
+            daemon_start(gid)
             icon = os.path.join(dest, os.path.normpath(man.get("icon") or "icon.png"))
             name = re.sub(r"[\r\n]", " ", str(man.get("name") or g.get("title") or gid))[:60]
             os.makedirs(DESKTOP, exist_ok=True)
@@ -321,9 +331,75 @@ def app_install(gid):
                 pass
 
 
+def daemon_pid(gid):
+    # dzialajacy serwer apki (tez taki, ktory zostal po poprzednim programie aktualizacji po samopodmianie)
+    try:
+        with open(os.path.join(APPS, gid, "demon.pid")) as f:
+            pid = int(f.read().strip())
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            if os.path.join(APPS, gid).encode() in f.read():
+                return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def daemon_stop(gid):
+    pid = daemon_pid(gid)
+    if pid:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+    p = daemons.pop(gid, None)
+    if p and p.poll() is None:
+        try:
+            p.terminate()
+            p.wait(5)
+        except Exception:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+def daemon_start(gid):
+    d = os.path.join(APPS, gid)
+    try:
+        with open(os.path.join(d, ".demon")) as f:
+            name = os.path.normpath(f.read().strip())
+    except OSError:
+        return
+    path = os.path.join(d, name)
+    if name.startswith("..") or os.path.isabs(name) or not name.endswith(".py") or not os.path.isfile(path):
+        return
+    p = daemons.get(gid)
+    if (p and p.poll() is None) or daemon_pid(gid):
+        return
+    try:
+        log = open(os.path.join(d, "demon.log"), "w")
+        daemons[gid] = subprocess.Popen([sys.executable, path], cwd=d, stdout=log, stderr=log,
+                                        stdin=subprocess.DEVNULL, start_new_session=True)
+        with open(os.path.join(d, "demon.pid"), "w") as f:
+            f.write(str(daemons[gid].pid))
+    except OSError:
+        pass
+
+
+def daemons_loop():
+    # start po uruchomieniu tabletu i wznawianie, gdyby serwer apki padl
+    while True:
+        if os.path.isdir(APPS):
+            for gid in os.listdir(APPS):
+                if ID_RE.match(gid):
+                    daemon_start(gid)
+        time.sleep(60)
+
+
 def app_remove(gid):
     if not ID_RE.match(gid or ""):
         return {"ok": False, "error": "Zla apka"}
+    daemon_stop(gid)
     shutil.rmtree(os.path.join(APPS, gid), ignore_errors=True)
     try:
         os.remove(os.path.join(DESKTOP, "startax-app-" + gid + ".desktop"))
@@ -400,4 +476,5 @@ if __name__ == "__main__":
         if self_update(cur):
             os.execv(sys.executable, [sys.executable, ME])
     threading.Thread(target=loop, daemon=True).start()
+    threading.Thread(target=daemons_loop, daemon=True).start()
     HTTPServer(("127.0.0.1", PORT), H).serve_forever()
