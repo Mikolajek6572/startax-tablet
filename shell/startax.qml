@@ -13,7 +13,7 @@ Rectangle {
     property var startApp: null          // funkcja z powloki: startApp(appId, args)
     property var shellReload: null       // z ladowarki: przeladuj pulpit po aktualizacji
     property bool shown: true            // false = zasloniety przez apke: animacje i odswiezanie spia
-    readonly property string version: "0.5.4"
+    readonly property string version: "0.5.5"
 
     // ---------- animacje ----------
     property bool fx: true                // Ustawienia > Animacje
@@ -42,6 +42,18 @@ Rectangle {
         pageFocus = focusId || ""
         pageSrc = src; pageLd.active = true; pageOpen = true
     }
+    // ---------- powitanie po zalogowaniu i "Co dodalismy" ----------
+    property bool welcomeOpen: false
+    property bool newsOpen: false
+    function showWelcome() { if (me) welcomeOpen = true }
+    function maybeNews() {
+        if (welcomeOpen || newsOpen || !started) return
+        if (load("seenVer", "") === version) return
+        save("seenVer", version)
+        newsOpen = true
+    }
+    onStartedChanged: if (started) newsTimer.restart()
+    Timer { id: newsTimer; interval: 900; onTriggered: root.maybeNews() }
     function openGadajka() {
         if (!token) { toast("Zaloguj sie najpierw kontem Jajferkag"); return }
         openPage("gadajka.qml")
@@ -186,6 +198,7 @@ Rectangle {
     property string kernel: "?"
     property string uptimeStr: "?"
     property string ipAddr: "?"
+    property string ovInfo: "?"
     property var apps: []
     property var games: []
     property string gamesErr: ""
@@ -240,6 +253,11 @@ Rectangle {
             var s = Math.floor(parseFloat(t)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60)
             uptimeStr = (h ? h + " h " : "") + m + " min"
         })
+        // stan warstwy wyjscia z apek (zapisuje go overlay.qml)
+        var ov = null
+        try { ov = JSON.parse(load("ovStan", "")) } catch (e) {}
+        if (!ov) ovInfo = "nie wczytana - uruchom tablet ponownie"
+        else ovInfo = "dziala (" + ov.v + ") · ostatni gest: " + ov.gest + " · ekran " + ov.w + "x" + ov.h + (ov.home ? "" : " · BRAK polaczenia z powloka")
         // bez tick++: listy odswieza zmiana samych wartosci (mniej przebudowan)
     }
 
@@ -375,6 +393,8 @@ Rectangle {
             r.push({ title: "Wyjscie: gest od lewej", sub: exitLeft ? "Wlaczone · przesun palcem od lewej krawedzi" : "Wylaczone", icon: icons + "actions/scalable/go-next.svg", kind: "exitLeft" })
             r.push({ title: "Wyjscie: gest od dolu", sub: exitBottom ? "Wlaczone · przesun palcem z dolu do gory" : "Wylaczone", icon: icons + "actions/scalable/go-up.svg", kind: "exitBottom" })
             r.push({ title: "Wyjscie: przycisk Startax", sub: exitButton ? "Wlaczony · plywajacy krzyzyk, mozna go przesuwac" : "Wylaczony", icon: icons + "actions/scalable/add.svg", kind: "exitButton" })
+            r.push({ title: "Co dodalismy", sub: "Nowosci w Startax " + version + " i wczesniejszych", icon: icons + "actions/scalable/starred.svg", kind: "news" })
+            r.push({ title: "Wycieczka po Startaxie", sub: "Pokaz jeszcze raz powitanie i podpowiedzi", icon: icons + "actions/scalable/help.svg", kind: "tour" })
             r.push({ title: "Ekran i jasnosc", sub: "Ustawienia Ubuntu", icon: icons + "status/scalable/display-brightness-symbolic.svg", kind: "url", arg: "settings:///system/brightness" })
             r.push({ title: "Dzwiek", sub: "Ustawienia Ubuntu", icon: icons + "devices/scalable/audio-speakers-symbolic.svg", kind: "url", arg: "settings:///system/sound" })
             r.push({ title: "Wszystkie ustawienia", sub: "", icon: icons + "actions/scalable/settings.svg", kind: "url", arg: "settings:///" })
@@ -384,6 +404,7 @@ Rectangle {
             r.push({ title: "Jadro", sub: kernel, icon: icons + "actions/scalable/info.svg", kind: "none" })
             r.push({ title: "Adres IP", sub: ipAddr, icon: icons + "devices/scalable/network-wifi-symbolic.svg", kind: "none" })
             r.push({ title: "Czas pracy", sub: uptimeStr, icon: icons + "actions/scalable/clock.svg", kind: "none" })
+            r.push({ title: "Wyjscie z apek (warstwa)", sub: ovInfo, icon: icons + "actions/scalable/go-up.svg", kind: "none", red: ovInfo.indexOf("dziala (") !== 0 })
             r.push({ title: "Startax OS", sub: "wersja " + version + " · baza Ubuntu Touch (Halium 9)", icon: icons + "actions/scalable/info.svg", kind: "none" })
         }
         return r
@@ -410,6 +431,8 @@ Rectangle {
         else if (it.kind === "widgets") { widgets = !widgets; save("widgets", widgets ? "1" : "0") }
         else if (it.kind === "fx") { fx = !fx; save("fx", fx ? "1" : "0") }
         else if (/^exit/.test(it.kind)) toggleExit(it.kind)
+        else if (it.kind === "news") newsOpen = true
+        else if (it.kind === "tour") { if (me) welcomeOpen = true; else toast("Zaloguj sie kontem Jajferkag, a cie oprowadzimy") }
         if (it.kind !== "url") tick++
     }
     function setCat(c) {
@@ -597,7 +620,7 @@ Rectangle {
                         busy = false
                         if (st === 200 && d && d.token) {
                             token = d.token; me = d.user; save("token", token)
-                            passIn.text = ""; started = true; tick++
+                            passIn.text = ""; showWelcome(); started = true; tick++
                         } else loginErr.text = d && d.error ? d.error : (st === 0 ? "Brak internetu." : "Blad " + st)
                     })
                 }
@@ -1097,6 +1120,30 @@ Rectangle {
                     MouseArea { id: wm; anchors.fill: parent; onClicked: { root.wall = modelData.id; root.save("wall", modelData.id); root.tick++ } }
                 }
             }
+        }
+    }
+
+    // ---------- powitanie + wycieczka ----------
+    Loader {
+        anchors.fill: parent; z: 60
+        active: root.welcomeOpen
+        source: "witaj.qml"
+        onLoaded: {
+            item.nick = root.me ? root.me.name : "graczu"
+            item.accent = root.accent; item.fontName = root.fontName; item.fx = root.fx
+            item.showCat = function(c) { root.setCat(c) }
+            item.close = function() { root.welcomeOpen = false; newsTimer.restart() }
+        }
+    }
+    // ---------- Co dodalismy ----------
+    Loader {
+        anchors.fill: parent; z: 61
+        active: root.newsOpen
+        source: "nowosci.qml"
+        onLoaded: {
+            item.version = root.version
+            item.accent = root.accent; item.fontName = root.fontName; item.fx = root.fx
+            item.close = function() { root.newsOpen = false }
         }
     }
 }

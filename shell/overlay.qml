@@ -1,10 +1,10 @@
 import QtQuick 2.9
 import QtQuick.LocalStorage 2.0
-import Ubuntu.Components 1.3
-import Ubuntu.Gestures 0.1
 
 // Startax OS - warstwa nad aplikacjami: sposoby wyjscia do pulpitu Startax.
 // Ustawienia czyta z tej samej bazy co pulpit (Ustawienia > Wyjscie z aplikacji).
+// Gesty sa na zwyklych MouseArea (bez SwipeArea i modulow unity8), zeby warstwa zawsze sie wczytala.
+// Stan zapisuje w bazie ("ovStan"), a pulpit pokazuje go w Ustawieniach > Informacje.
 Item {
     id: ov
     anchors.fill: parent
@@ -20,10 +20,12 @@ Item {
     property bool exitButton: false
     readonly property color accent: "#7ff5c8"
     readonly property color red: "#ff5a5a"
+    readonly property real edge: Math.max(edgeSize, 36)
+    property string lastGesture: "brak"
 
+    function db() { return LocalStorage.openDatabaseSync("SartaXPodglad", "1.0", "SartaX", 10000) }
     function loadPrefs() {
-        var db = LocalStorage.openDatabaseSync("SartaXPodglad", "1.0", "SartaX", 10000)
-        db.transaction(function(tx) {
+        db().transaction(function(tx) {
             tx.executeSql("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)")
             function get(k, d) {
                 var q = tx.executeSql("SELECT v FROM kv WHERE k = ?", [k])
@@ -36,61 +38,81 @@ Item {
         })
         if (btn.x < 0 || btn.x > width - btn.width) btn.x = width - btn.width - 24
         if (btn.y < 0 || btn.y > height - btn.height) btn.y = height * 0.6
+        report()
     }
-    function saveBtn() {
-        var db = LocalStorage.openDatabaseSync("SartaXPodglad", "1.0", "SartaX", 10000)
-        db.transaction(function(tx) {
-            tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", ["btnX", String(btn.x)])
-            tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", ["btnY", String(btn.y)])
-        })
+    function put(k, v) {
+        try { db().transaction(function(tx) { tx.executeSql("INSERT OR REPLACE INTO kv VALUES(?, ?)", [k, v]) }) } catch (e) {}
     }
-    onAppOpenChanged: if (appOpen) loadPrefs()
+    function saveBtn() { put("btnX", String(btn.x)); put("btnY", String(btn.y)) }
+    // stan warstwy dla Ustawien > Informacje (pomaga znalezc, czemu gest nie dziala)
+    function report() {
+        put("ovStan", JSON.stringify({ v: "0.5.5", at: Date.now(), app: appOpen, home: !!goHome,
+                                       w: Math.round(width), h: Math.round(height), gest: lastGesture,
+                                       lewo: exitLeft, dol: exitBottom, przycisk: exitButton }))
+    }
+    onAppOpenChanged: if (appOpen) loadPrefs(); else report()
     Component.onCompleted: loadPrefs()
 
-    function home() {
+    function home(how) {
+        lastGesture = how + " " + Qt.formatTime(new Date(), "hh:mm:ss")
         flash.restart()
         if (goHome) goHome()
+        report()
     }
 
     // ---------- gest od lewej krawedzi ----------
-    SwipeArea {
+    MouseArea {
         id: leftEdge
         enabled: ov.appOpen && ov.exitLeft
-        direction: Direction.Rightwards
         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-        width: Math.max(ov.edgeSize, 28)
-        onDraggingChanged: if (!dragging && distance > ov.width * 0.12) ov.home()
+        anchors.topMargin: ov.height * 0.08          // gorny rog zostaje dla paska
+        width: ov.edge
+        preventStealing: true
+        property real startX: 0
+        property real distance: 0
+        property bool dragging: false
+        onPressed: { startX = mouse.x; distance = 0; dragging = true }
+        onPositionChanged: distance = Math.max(0, mouse.x - startX)
+        onReleased: { dragging = false; if (distance > ov.width * 0.10) ov.home("lewo"); distance = 0 }
+        onCanceled: { dragging = false; distance = 0 }
     }
     // podglad gestu: mietowa poswiata, ktora rosnie z palcem
     Rectangle {
-        visible: leftEdge.dragging
+        visible: leftEdge.dragging && leftEdge.distance > 4
         x: -width / 2; anchors.verticalCenter: parent.verticalCenter
         width: Math.min(leftEdge.distance * 1.4, ov.width * 0.5); height: width
         radius: width / 2
         color: ov.accent
-        opacity: Math.min(leftEdge.distance / (ov.width * 0.12), 1) * 0.35
+        opacity: Math.min(leftEdge.distance / (ov.width * 0.10), 1) * 0.35
     }
     Text {
-        visible: leftEdge.dragging && leftEdge.distance > ov.width * 0.12
+        visible: leftEdge.dragging && leftEdge.distance > ov.width * 0.10
         x: 30; anchors.verticalCenter: parent.verticalCenter
         text: "Startax"; color: "#03140c"; font.bold: true; font.pixelSize: 40
     }
 
     // ---------- gest od dolu ----------
-    SwipeArea {
+    MouseArea {
         id: bottomEdge
         enabled: ov.appOpen && ov.exitBottom
-        direction: Direction.Upwards
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        height: Math.max(ov.edgeSize, 28)
-        onDraggingChanged: if (!dragging && distance > ov.height * 0.10) ov.home()
+        anchors.leftMargin: ov.edge; anchors.rightMargin: ov.edge   // rogi zostaja dla innych gestow
+        height: ov.edge
+        preventStealing: true
+        property real startY: 0
+        property real distance: 0
+        property bool dragging: false
+        onPressed: { startY = mouse.y; distance = 0; dragging = true }
+        onPositionChanged: distance = Math.max(0, startY - mouse.y)
+        onReleased: { dragging = false; if (distance > ov.height * 0.08) ov.home("dol"); distance = 0 }
+        onCanceled: { dragging = false; distance = 0 }
     }
     Rectangle {   // pasek, ktory podnosi sie z palcem
         visible: ov.appOpen && ov.exitBottom
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height - 18 - Math.min(bottomEdge.dragging ? bottomEdge.distance : 0, ov.height * 0.25)
         width: bottomEdge.dragging ? 260 : 160; height: 10; radius: 5
-        color: bottomEdge.dragging && bottomEdge.distance > ov.height * 0.10 ? ov.accent : "#88ffffff"
+        color: bottomEdge.dragging && bottomEdge.distance > ov.height * 0.08 ? ov.accent : "#88ffffff"
         Behavior on width { NumberAnimation { duration: 150 } }
     }
 
@@ -122,7 +144,7 @@ Item {
                 if (moved) {   // przyklej do blizszej krawedzi
                     btn.x = btn.x + btn.width / 2 < ov.width / 2 ? 16 : ov.width - btn.width - 16
                     ov.saveBtn()
-                } else ov.home()
+                } else ov.home("przycisk")
             }
         }
         Behavior on x { enabled: !bma.drag.active; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
